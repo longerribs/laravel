@@ -1,0 +1,8 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "/^php artisan test tests/Feature/HotspotExpirySmsTest\\.php$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    }
+}
