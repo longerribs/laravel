@@ -1,0 +1,233 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Customer;
+use App\Models\NetworkService;
+use App\Models\Router;
+use App\Models\Tenant;
+use App\Models\TenantUser;
+use App\Models\User;
+use App\Services\RouterOs\Drivers\SimulatedRouterOsDriver;
+use App\Services\RouterOs\RouterProvisioningService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class RouterManagementTest extends TestCase
+{
+    private Tenant $tenantA;
+    private Tenant $tenantB;
+    private User $userA;
+    private User $userB;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->withoutMiddleware(\App\Http\Middleware\RequireActiveLicense::class);
+
+        $this->tenantA = Tenant::firstOrCreate(['slug' => 'alphanet'], [
+            'uuid'   => (string) Str::uuid(),
+            'name'   => 'AlphaNet',
+            'email'  => 'admin@alphanet.test',
+            'phone'  => '254700000001',
+            'status' => 'active',
+        ]);
+
+        $this->tenantB = Tenant::firstOrCreate(['slug' => 'betanet'], [
+            'uuid'   => (string) Str::uuid(),
+            'name'   => 'BetaNet',
+            'email'  => 'admin@betanet.test',
+            'phone'  => '254700000002',
+            'status' => 'active',
+        ]);
+
+        $this->userA = User::firstOrCreate(['email' => 'user_a@alphanet.test'], [
+            'name'              => 'Admin A',
+            'password'          => bcrypt('password'),
+            'email_verified_at' => Carbon::now(),
+        ]);
+        $this->userA->forceFill(['email_verified_at' => Carbon::now()])->save();
+
+        TenantUser::firstOrCreate([
+            'tenant_id' => $this->tenantA->id,
+            'user_id'   => $this->userA->id,
+        ], [
+            'role'   => 'admin',
+            'status' => 'active',
+        ]);
+
+        $this->userB = User::firstOrCreate(['email' => 'user_b@betanet.test'], [
+            'name'              => 'Admin B',
+            'password'          => bcrypt('password'),
+            'email_verified_at' => Carbon::now(),
+        ]);
+        $this->userB->forceFill(['email_verified_at' => Carbon::now()])->save();
+
+        TenantUser::firstOrCreate([
+            'tenant_id' => $this->tenantB->id,
+            'user_id'   => $this->userB->id,
+        ], [
+            'role'   => 'admin',
+            'status' => 'active',
+        ]);
+
+        // Clean up test routers
+        Router::whereIn('name', [
+            'Alpha1', 'BetaRouter', 'NewMoloNode', 'DownloadTestRouter', 'SimTestRouter', 'HeartbeatRouter'
+        ])->delete();
+    }
+
+    public function test_tenant_can_list_routers_with_summary_counts(): void
+    {
+        $router = Router::create([
+            'tenant_id'          => $this->tenantA->id,
+            'name'               => 'Alpha1',
+            'identity'           => 'ALPHA1',
+            'model'              => 'RB951Ui-2HnD',
+            'routeros_version'   => '7.15.2',
+            'architecture'       => 'mipsbe',
+            'status'             => 'online',
+            'sstp_status'        => 'connected',
+            'api_status'         => 'authenticated',
+            'radius_status'      => 'active',
+            'health_score'       => 100,
+            'services_config'    => ['hotspot' => true, 'pppoe' => false],
+            'is_simulated'       => true,
+        ]);
+
+        $response = $this->actingAs($this->userA)->get(route('routers.index'));
+
+        $response->assertStatus(200);
+        $response->assertInertia(fn ($page) => $page
+            ->component('Network/Routers')
+            ->where('counts.online', 1)
+            ->where('headerSummary.online', 1)
+        );
+    }
+
+    public function test_tenant_isolation_prevents_viewing_other_tenant_routers(): void
+    {
+        $routerB = Router::create([
+            'tenant_id'          => $this->tenantB->id,
+            'name'               => 'BetaRouter',
+            'identity'           => 'BETA1',
+            'model'              => 'CCR2004',
+            'status'             => 'online',
+            'services_config'    => ['hotspot' => true],
+            'is_simulated'       => true,
+        ]);
+
+        $response = $this->actingAs($this->userA)->get(route('routers.show', $routerB->id));
+        $response->assertStatus(404);
+    }
+
+    public function test_router_creation_registers_nas_and_generates_provisioning_token(): void
+    {
+        $response = $this->actingAs($this->userA)->post(route('routers.store'), [
+            'name'             => 'NewMoloNode',
+            'identity'         => 'MOLO_01',
+            'model'            => 'RB951Ui-2HnD',
+            'routeros_version' => '7.15.2',
+            'architecture'     => 'mipsbe',
+            'location'         => 'Molo Station',
+            'services'         => ['hotspot' => true, 'pppoe' => true],
+            'is_simulated'     => true,
+        ]);
+
+        $router = Router::where('name', 'NewMoloNode')->first();
+        $this->assertNotNull($router);
+        $this->assertEquals($this->tenantA->id, $router->tenant_id);
+        $this->assertNotNull($router->provisioning_token_hash);
+        $this->assertNotNull($router->radius_secret);
+        $this->assertNotNull($router->tunnel_password);
+        $this->assertEquals('online', $router->status);
+
+        $response->assertRedirect(route('routers.show', $router->id));
+    }
+
+    public function test_provisioning_script_download_via_valid_token(): void
+    {
+        $router = Router::create([
+            'tenant_id'          => $this->tenantA->id,
+            'name'               => 'DownloadTestRouter',
+            'identity'           => 'DL_TEST',
+            'model'              => 'RB951Ui-2HnD',
+            'status'             => 'pending',
+            'services_config'    => ['hotspot' => true, 'pppoe' => false],
+            'is_simulated'       => true,
+        ]);
+
+        $provisioningService = app(RouterProvisioningService::class);
+        $rawToken = $provisioningService->generateToken($router);
+
+        $url = route('routers.provision.download', [
+            'token'    => $rawToken,
+            'filename' => 'ALPHACONNECT-DL_TEST.rsc',
+        ]);
+
+        $response = $this->get($url);
+
+        $response->assertStatus(200);
+        $response->assertHeader('Content-Type', 'text/plain; charset=utf-8');
+        $this->assertStringContainsString('/system identity set name="DL_TEST"', $response->getContent());
+        $this->assertStringContainsString('/interface/bridge add name="bridge-lan"', $response->getContent());
+        $this->assertStringContainsString('/radius add service=hotspot,ppp', $response->getContent());
+    }
+
+    public function test_simulated_routeros_driver_returns_accurate_hardware_data(): void
+    {
+        $router = Router::create([
+            'tenant_id'          => $this->tenantA->id,
+            'name'               => 'SimTestRouter',
+            'model'              => 'RB951Ui-2HnD',
+            'architecture'       => 'mipsbe',
+            'routeros_version'   => '7.15.2',
+            'status'             => 'online',
+            'is_simulated'       => true,
+        ]);
+
+        $driver = new SimulatedRouterOsDriver($router);
+        $this->assertTrue($driver->ping());
+
+        $resources = $driver->getSystemResource();
+        $this->assertEquals('RB951Ui-2HnD', $resources['board-name']);
+        $this->assertEquals('mipsbe', $resources['architecture-name']);
+
+        $interfaces = $driver->getInterfaces();
+        $this->assertCount(5, $interfaces);
+        $this->assertEquals('WAN', $interfaces[0]['role']);
+
+        $sessions = $driver->getActiveSessions();
+        $this->assertGreaterThanOrEqual(1, $sessions['total']);
+    }
+
+    public function test_heartbeat_updates_telemetry_and_health_score(): void
+    {
+        $router = Router::create([
+            'tenant_id'          => $this->tenantA->id,
+            'name'               => 'HeartbeatRouter',
+            'status'             => 'offline',
+            'health_score'       => 20,
+            'is_simulated'       => true,
+        ]);
+
+        $response = $this->postJson(route('api.routers.heartbeat'), [
+            'router_id'      => $router->id,
+            'cpu_load'       => 15,
+            'free_memory'    => 70000000,
+            'active_hotspot' => 8,
+            'uptime'         => '2d 1h',
+        ]);
+
+        $response->assertStatus(200);
+        $response->assertJson(['success' => true]);
+
+        $router->refresh();
+        $this->assertEquals('online', $router->status);
+        $this->assertEquals(100, $router->health_score);
+        $this->assertEquals(15, $router->telemetry_live['cpu_load']);
+        $this->assertEquals(8, $router->telemetry_live['active_hotspot']);
+    }
+}

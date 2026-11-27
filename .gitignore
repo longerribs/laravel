@@ -1,0 +1,4 @@
+.vscode/
+.git_backup
+*.DS_Store
+Thumbs.db

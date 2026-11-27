@@ -1,0 +1,676 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dynamic Captive Portal Preview</title>
+  <style>
+    :root {
+      --bg: #eef4ff;
+      --panel: #ffffff;
+      --soft: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: rgba(148, 163, 184, 0.18);
+      --accent: #0369a1;
+      --accent-strong: #024d7f;
+      --accent-soft: rgba(3, 105, 161, 0.08);
+      --shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+      font-family: Inter, 'Segoe UI', Roboto, Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: linear-gradient(180deg, #f4f7fb 0%, #edf4ff 100%);
+      color: var(--text);
+    }
+
+    body.theme-aurora {
+      --accent: #0d9488;
+      --accent-strong: #0f766e;
+      --accent-soft: rgba(13, 148, 136, 0.08);
+    }
+
+    body.theme-badge {
+      --accent: #ef4444;
+      --accent-strong: #dc2626;
+      --accent-soft: rgba(239, 68, 68, 0.08);
+    }
+
+    body.theme-classic {
+      --accent: #0369a1;
+      --accent-strong: #024d7f;
+      --accent-soft: rgba(3, 105, 161, 0.08);
+    }
+
+    .shell {
+      max-width: 1200px;
+      margin: 32px auto;
+      padding: 24px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.9rem, 2vw, 2.5rem);
+      letter-spacing: -0.05em;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      background: rgba(255,255,255,0.72);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.03);
+    }
+
+    .label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    select, input, button {
+      font: inherit;
+    }
+
+    select, input[type="text"] {
+      border: 1px solid #dfe7f2;
+      background: #fff;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 10px;
+    }
+
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    .primary {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 12px 22px rgba(2, 77, 127, 0.18);
+    }
+
+    .secondary {
+      background: #0f172a;
+      color: #fff;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(260px, 0.8fr);
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--panel);
+      border-radius: 22px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      padding: 20px;
+    }
+
+    .portal {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-height: 700px;
+    }
+
+    .banner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 92px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(255,255,255,0.2), rgba(255,255,255,0.06));
+      border: 1px solid rgba(255,255,255,0.08);
+      overflow: hidden;
+    }
+
+    .logo {
+      max-width: 180px;
+      max-height: 58px;
+      object-fit: contain;
+      display: block;
+    }
+
+    .welcome {
+      margin: 0;
+      font-size: clamp(1.35rem, 2vw, 1.8rem);
+      letter-spacing: -0.04em;
+      color: var(--accent);
+    }
+
+    .subtitle {
+      margin: 8px 0 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 0.95rem;
+    }
+
+    .cta {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      text-decoration: none;
+      background: var(--accent);
+      color: #fff;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-weight: 700;
+      box-shadow: 0 12px 26px rgba(15, 118, 110, 0.12);
+      width: fit-content;
+      min-width: 180px;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.95fr);
+      gap: 16px;
+    }
+
+    .section-head {
+      margin: 0 0 8px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      font-weight: 900;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .packages, .themes-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .package-item, .theme-option {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--soft);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      color: var(--text);
+    }
+
+    .package-item strong, .theme-option strong {
+      display: block;
+      margin-bottom: 3px;
+      font-size: 0.98rem;
+    }
+
+    .package-meta, .theme-option small {
+      color: var(--muted);
+      font-size: 0.74rem;
+    }
+
+    .price-tag {
+      white-space: nowrap;
+      font-weight: 800;
+      color: var(--accent);
+      font-size: 1rem;
+    }
+
+    .theme-option {
+      text-align: left;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .login-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .input-field {
+      width: 100%;
+      border: 1px solid #dfe7f2;
+      border-radius: 10px;
+      padding: 12px;
+      background: rgba(255,255,255,0.7);
+      color: var(--text);
+    }
+
+    .input-field[type="submit"] {
+      background: var(--accent);
+      color: white;
+      border: 0;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .contact {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 0.83rem;
+      font-weight: 700;
+    }
+
+    .side-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .side-box {
+      background: rgba(255,255,255,0.85);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
+    }
+
+    .side-box h3 {
+      margin: 0 0 10px;
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 0.85rem;
+      line-height: 1.6;
+    }
+
+    .mini-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .mini-row button {
+      flex: 1;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      color: var(--text);
+    }
+
+    .json-box {
+      font-family: 'SFMono-Regular', Consolas, monospace;
+      background: #0f172a;
+      color: #dbeafe;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 11px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    @media (max-width: 920px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      .two-col {
+        grid-template-columns: 1fr;
+      }
+      .shell {
+        padding: 18px;
+      }
+    }
+  </style>
+</head>
+<body class="theme-classic">
+  <div class="shell">
+    <header class="topbar">
+      <h1>Dynamic Portal Preview</h1>
+      <div class="controls">
+        <span class="label">Site</span>
+        <select id="siteSelect" aria-label="Site selector">
+          <option value="hq">HQ-001</option>
+          <option value="branch">Branch-02</option>
+          <option value="student">Student WiFi</option>
+        </select>
+        <span class="label">Theme</span>
+        <select id="themeSelect" aria-label="Theme selector">
+          <option value="aurora">Aurora</option>
+          <option value="badge">Badge</option>
+          <option value="classic" selected>Classic</option>
+        </select>
+        <span class="label">Contact</span>
+        <input id="phoneInput" type="text" value="+254 700 000000" aria-label="Contact phone" />
+        <button id="applyContact" class="secondary" type="button">Set</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="card portal" aria-label="Portal preview">
+        <div id="banner" class="banner">
+          <img id="logo" class="logo" src="/images/logo-default.png" alt="Portal logo" />
+        </div>
+
+        <div>
+          <h2 id="welcomeText" class="welcome">Welcome to our network</h2>
+          <p id="subtitle" class="subtitle">Select a package below to continue. Voucher access and purchase are supported in the same portal flow.</p>
+        </div>
+
+        <a id="ctaButton" href="#" class="cta">Connect to Network</a>
+
+        <div class="two-col">
+          <div>
+            <h3 class="section-head">Packages</h3>
+            <div id="packages" class="packages"></div>
+          </div>
+
+          <div>
+            <h3 class="section-head">Themes</h3>
+            <div id="themesList" class="themes-list"></div>
+          </div>
+        </div>
+
+        <form method="POST" action="/hotspot/payment.php">
+          <div class="login-box">
+            <input class="input-field" type="text" name="phone" placeholder="Phone number or voucher code" />
+            <input class="input-field" type="password" name="password" placeholder="Password (optional)" />
+            <input class="input-field" type="submit" value="Pay now" />
+          </div>
+        </form>
+
+        <div id="contactRow" class="contact">Contact: +254 700 000000</div>
+      </section>
+
+      <aside class="side-stack">
+        <div class="side-box">
+          <h3>Site config</h3>
+          <div id="siteInfo" class="muted">Site code: HQ-001 · Theme: Classic · Portal mode: live</div>
+        </div>
+
+        <div class="side-box">
+          <h3>Dynamic payload</h3>
+          <div id="payloadBox" class="json-box"></div>
+        </div>
+
+        <div class="side-box">
+          <h3>Quick actions</h3>
+          <div class="mini-row">
+            <button type="button">Export</button>
+            <button type="button" class="primary">Apply</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const sites = {
+      hq: {
+        site_code: 'HQ-001',
+        brand_name: 'AlphaConnect HQ',
+        portal_mode: 'live',
+        contact_phone: '+254 700 000000'
+      },
+      branch: {
+        site_code: 'BR-02',
+        brand_name: 'AlphaConnect Branch',
+        portal_mode: 'live',
+        contact_phone: '+254 722 777888'
+      },
+      student: {
+        site_code: 'STU-01',
+        brand_name: 'Student WiFi',
+        portal_mode: 'live',
+        contact_phone: '+254 788 223344'
+      }
+    };
+
+    const themeCatalog = {
+      aurora: {
+        key: 'aurora',
+        label: 'Aurora',
+        template: 'aurora',
+        tokens: {
+          primary_color: '#0d9488',
+          secondary_color: '#0f766e',
+          surface_color: '#f0fdfa',
+          text_color: '#0f172a',
+          radius: '18px',
+          font_family: 'Inter, sans-serif'
+        },
+        branding: {
+          brand_name: 'Aurora WiFi',
+          logo_url: '/images/logo-aurora.png',
+          welcome_text: 'Welcome to our network',
+          footer_text: 'Powered by AlphaConnect',
+          cta_label: 'Connect to Network',
+          contact_phone: '+254 700 123456'
+        }
+      },
+      badge: {
+        key: 'badge',
+        label: 'Badge',
+        template: 'badge',
+        tokens: {
+          primary_color: '#ef4444',
+          secondary_color: '#b91c1c',
+          surface_color: '#fff7ed',
+          text_color: '#0f172a',
+          radius: '16px',
+          font_family: 'Inter, sans-serif'
+        },
+        branding: {
+          brand_name: 'Badge Internet',
+          logo_url: '/images/logo-badge.png',
+          welcome_text: 'Premium access — fast and reliable internet',
+          footer_text: 'Powered by AlphaConnect',
+          cta_label: 'Get Premium Access',
+          contact_phone: '+254 700 654321'
+        }
+      },
+      classic: {
+        key: 'classic',
+        label: 'Classic',
+        template: 'classic',
+        tokens: {
+          primary_color: '#0369a1',
+          secondary_color: '#024d7f',
+          surface_color: '#f8fafc',
+          text_color: '#0f172a',
+          radius: '18px',
+          font_family: 'Inter, sans-serif'
+        },
+        branding: {
+          brand_name: 'Classic WiFi',
+          logo_url: '/images/logo-classic.png',
+          welcome_text: 'Student hotspot access',
+          footer_text: 'Powered by AlphaConnect',
+          cta_label: 'Redeem Voucher',
+          contact_phone: '+254 700 222333'
+        }
+      }
+    };
+
+    const packages = [
+      { id: 1, name: 'Hotspot 24HR Unlimited', price: 200, duration_hours: 24, billing_cycle: 'daily', currency: 'KES' },
+      { id: 2, name: 'Hotspot Weekly Pass', price: 800, duration_hours: 168, billing_cycle: 'weekly', currency: 'KES' },
+      { id: 3, name: 'Hotspot Monthly Plus', price: 2400, duration_hours: 720, billing_cycle: 'monthly', currency: 'KES' }
+    ];
+
+    const packagesEl = document.getElementById('packages');
+    const themesList = document.getElementById('themesList');
+    const themeSelect = document.getElementById('themeSelect');
+    const siteSelect = document.getElementById('siteSelect');
+    const welcomeText = document.getElementById('welcomeText');
+    const contactRow = document.getElementById('contactRow');
+    const siteInfo = document.getElementById('siteInfo');
+    const logo = document.getElementById('logo');
+    const ctaButton = document.getElementById('ctaButton');
+    const phoneInput = document.getElementById('phoneInput');
+    const payloadBox = document.getElementById('payloadBox');
+    const banner = document.getElementById('banner');
+
+    function renderPackages() {
+      packagesEl.innerHTML = '';
+      packages.forEach((pkg) => {
+        const row = document.createElement('div');
+        row.className = 'package-item';
+        row.innerHTML = `
+          <div>
+            <strong>${pkg.name}</strong>
+            <div class="package-meta">${pkg.billing_cycle} · ${pkg.duration_hours} hours</div>
+          </div>
+          <div class="price-tag">Ksh ${pkg.price.toLocaleString()}</div>
+        `;
+        packagesEl.appendChild(row);
+      });
+    }
+
+    function renderThemes() {
+      themesList.innerHTML = '';
+      Object.values(themeCatalog).forEach((theme) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'theme-option';
+        button.innerHTML = `
+          <div>
+            <strong>${theme.label}</strong>
+            <small>template: ${theme.template}</small>
+          </div>
+          <span aria-hidden="true">→</span>
+        `;
+        button.addEventListener('click', () => {
+          themeSelect.value = theme.key;
+          applyTheme(theme.key);
+        });
+        themesList.appendChild(button);
+      });
+    }
+
+    function buildPayload() {
+      const siteKey = siteSelect.value;
+      const themeKey = themeSelect.value;
+      const site = sites[siteKey] || sites.hq;
+      const theme = themeCatalog[themeKey] || themeCatalog.classic;
+      const contact = site.contact_phone || theme.branding.contact_phone || '+254 700 000000';
+
+      return {
+        site: {
+          id: 1,
+          site_code: site.site_code,
+          name: site.brand_name,
+          brand_name: site.brand_name,
+          contact_phone: contact,
+          portal_mode: site.portal_mode || 'live'
+        },
+        theme: {
+          id: 1,
+          name: theme.label,
+          slug: theme.key,
+          template: theme.template,
+          layout: theme.template,
+          status: 'active'
+        },
+        tokens: {
+          ...theme.tokens,
+          primary_color: theme.tokens.primary_color,
+          secondary_color: theme.tokens.secondary_color,
+          surface_color: theme.tokens.surface_color,
+          text_color: theme.tokens.text_color,
+          radius: theme.tokens.radius,
+          font_family: theme.tokens.font_family
+        },
+        branding: {
+          brand_name: site.brand_name || theme.branding.brand_name,
+          logo_url: theme.branding.logo_url || '/images/logo-default.png',
+          background_url: null,
+          welcome_text: theme.branding.welcome_text || 'Welcome to our network',
+          footer_text: theme.branding.footer_text || 'Powered by AlphaConnect',
+          cta_label: theme.branding.cta_label || 'Connect now',
+          contact_phone: contact
+        },
+        packages: packages.map((pkg) => ({
+          id: pkg.id,
+          name: pkg.name,
+          price: Number(pkg.price),
+          currency: pkg.currency || 'KES',
+          duration_hours: Number(pkg.duration_hours || 0),
+          billing_cycle: pkg.billing_cycle || 'custom'
+        })),
+        flags: {
+          show_packages: true,
+          show_terms: true,
+          allow_guest_login: false
+        },
+        legal: {
+          terms_text: 'Terms and conditions apply.',
+          support_text: 'Contact support for assistance.'
+        },
+        meta: {
+          config_version: '1.0',
+          updated_at: new Date().toISOString()
+        }
+      };
+    }
+
+    function applyTheme(key) {
+      const theme = themeCatalog[key] || themeCatalog.classic;
+      const site = sites[siteSelect.value] || sites.hq;
+      const primary = theme.tokens.primary_color;
+
+      document.body.className = 'theme-' + theme.key;
+      document.documentElement.style.setProperty('--accent', primary);
+      document.documentElement.style.setProperty('--accent-strong', theme.tokens.secondary_color);
+      document.documentElement.style.setProperty('--soft', theme.tokens.surface_color);
+      document.documentElement.style.setProperty('--accent-soft', theme.tokens.surface_color || 'rgba(3,105,161,0.08)');
+
+      logo.src = theme.branding.logo_url || '/images/logo-default.png';
+      welcomeText.textContent = theme.branding.welcome_text || 'Welcome to our network';
+      ctaButton.textContent = theme.branding.cta_label || 'Connect to Network';
+      ctaButton.style.background = primary;
+
+      const contact = site.contact_phone || theme.branding.contact_phone || '+254 700 000000';
+      contactRow.textContent = 'Contact: ' + contact;
+      phoneInput.value = contact;
+      siteInfo.textContent = 'Site code: ' + site.site_code + ' · Theme: ' + theme.label + ' · Portal mode: ' + site.portal_mode;
+      banner.style.background = 'linear-gradient(135deg, ' + primary + '22, rgba(255,255,255,0.06))';
+
+      payloadBox.textContent = JSON.stringify(buildPayload(), null, 2);
+    }
+
+    document.getElementById('applyContact').addEventListener('click', function () {
+      const value = phoneInput.value.trim() || '+254 700 000000';
+      const site = sites[siteSelect.value] || sites.hq;
+      site.contact_phone = value;
+      contactRow.textContent = 'Contact: ' + value;
+      payloadBox.textContent = JSON.stringify(buildPayload(), null, 2);
+    });
+
+    siteSelect.addEventListener('change', applyTheme);
+    themeSelect.addEventListener('change', applyTheme);
+
+    renderPackages();
+    renderThemes();
+    applyTheme(themeSelect.value || 'classic');
+  </script>
+</body>
+</html>

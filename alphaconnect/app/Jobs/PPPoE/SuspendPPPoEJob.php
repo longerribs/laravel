@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Jobs\PPPoE;
+
+use App\Models\PPPoEService;
+use App\Services\PPPoE\PPPoESyncService;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
+use Exception;
+
+class SuspendPPPoEJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public $tries = 3;
+    public $backoff = [10, 60, 300];
+
+    public function __construct(public PPPoEService $service) {}
+
+    public function handle(PPPoESyncService $syncService): void
+    {
+        Log::info("Suspending PPPoE service: {$this->service->username}");
+
+        try {
+            $result = $syncService->suspend($this->service);
+            Log::info("PPPoE Suspend Success", ['username' => $this->service->username, 'result' => $result]);
+        } catch (Exception $e) {
+            Log::error("PPPoE Suspend Job Failed", [
+                'username' => $this->service->username,
+                'attempt' => $this->attempts(),
+                'error' => $e->getMessage(),
+            ]);
+            throw $e;
+        }
+    }
+
+    public function failed(Exception $exception): void
+    {
+        Log::error("PPPoE Suspend Job Failed After All Retries", [
+            'username' => $this->service->username,
+            'error' => $exception->getMessage(),
+        ]);
+    }
+}

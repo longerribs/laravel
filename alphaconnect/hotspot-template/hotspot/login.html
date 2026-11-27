@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Loading...</title>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<meta http-equiv="pragma" content="no-cache">
+<meta http-equiv="expires" content="-1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+.container {
+    background: white;
+    border-radius: 20px;
+    padding: 50px 40px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    max-width: 400px;
+    width: 90%;
+}
+.loader {
+    width: 60px;
+    height: 60px;
+    border: 5px solid #f3f3f3;
+    border-top: 5px solid #667eea;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 24px;
+}
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+h1 {
+    font-size: 24px;
+    color: #1a1a2e;
+    margin-bottom: 12px;
+    font-weight: 600;
+}
+p {
+    color: #666;
+    font-size: 15px;
+    line-height: 1.6;
+}
+/* Hidden preloader frame — warms the portal so the real navigation paints instantly */
+#preload { position: absolute; width: 0; height: 0; border: 0; opacity: 0; pointer-events: none; left: -9999px; }
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="loader"></div>
+    
+    <h1 id="brand">&nbsp;</h1>
+    <p id="status">Redirecting you to the payment portal</p>
+    <p style="margin-top: 10px; font-size: 13px; color: #999;">Please wait a moment</p>
+</div>
+
+<script>
+(function() {
+    const billingUrl = 'https://alphanet.hubnetwifi.co.ke';
+    const routerName = 'Alpha1';
+    const mac = '$(mac)';
+    const ip = '$(ip)';
+    const linkLogin = '$(link-login-only)';
+    const linkOrig = '$(link-orig)';
+    // Fresh per-request nonces from RouterOS — used server-side to detect
+    // URL replays from devices not actually behind this MikroTik captive.
+    const chid = '$(chap-id)';
+    const chal = '$(chap-challenge)';
+    const params = new URLSearchParams();
+    if (routerName) params.append('router', routerName);
+    if (mac) params.append('mac', mac);
+    if (ip) params.append('ip', ip);
+    if (linkLogin) params.append('link', linkLogin);
+    if (linkOrig) params.append('dst', linkOrig);
+    if (chid) params.append('chid', chid);
+    if (chal) params.append('chal', chal);
+    const portalUrl = billingUrl + '/hotspot/portal?' + params.toString();
+
+    // Self-correct the displayed company name LIVE. The box's login.html is a
+    // static file baked at provision time, so a child tenant's name can be stale
+    // (seeded with the reseller's brand during onboarding, renamed later). The
+    // billing host is the CHILD's own host (in the walled garden), so this resolves
+    // the child's current name — never the stale baked value, never the reseller's.
+    try {
+        const brandParams = new URLSearchParams();
+        if (routerName) brandParams.append('router', routerName);
+        fetch(billingUrl + '/hotspot/brand?' + brandParams.toString(), { cache: 'no-store' })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(d) {
+                if (d && d.company) {
+                    var el = document.getElementById('brand');
+                    if (el) el.textContent = d.company;
+                }
+            })
+            .catch(function() { /* keep baked fallback */ });
+    } catch (e) { /* keep baked fallback */ }
+
+    var done = false;
+    function go() {
+        if (done) return;
+        done = true;
+        // The portal is warm in the browser cache now, so this navigation paints
+        // almost instantly — no white flash between the loading screen and portal.
+        window.location.replace(portalUrl);
+    }
+
+    // Preload the portal in a hidden frame; navigate only once it has finished
+    // loading so the user lands on the (correctly branded) portal, not a white gap.
+    var frame = document.createElement('iframe');
+    frame.id = 'preload';
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.addEventListener('load', function() { setTimeout(go, 250); });
+    frame.addEventListener('error', go);
+    frame.src = portalUrl;
+    document.body.appendChild(frame);
+
+    // Hard ceiling: if the preload is blocked/stalls (some captive mini-browsers
+    // block iframes), go anyway after 6s so the user is never stuck here.
+    setTimeout(go, 6000);
+
+    // If still here after 2.5s, soften the status copy.
+    setTimeout(function() {
+        if (!done) {
+            var s = document.getElementById('status');
+            if (s) s.textContent = 'Almost ready…';
+        }
+    }, 2500);
+})();
+</script>
+<noscript><meta http-equiv="refresh" content="0;url=https://alphanet.hubnetwifi.co.ke/hotspot/portal?router=Alpha1&mac=$(mac)&ip=$(ip)&link=$(link-login-only)&dst=$(link-orig)&chid=$(chap-id)&chal=$(chap-challenge)"></noscript>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/v31edd6df95cf4e85bb4c19e7a9bdbcba1788362987495" integrity="sha512-iIg7k2xntmwu6/uSb5tpc/hySgZc4eoL31yB29W6tJFo2akwjPWcEqnCEdJvGexCL0KEQwVYv5BlowfhVz26hg==" data-cf-beacon='{"version":"2024.11.0","token":"74868749c40c4454b411612d1b39fd98","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
