@@ -71,6 +71,14 @@ class RegistrationTest extends TestCase
             'tenant_id' => $tenant->id,
             'status' => 'ready',
         ]);
+        $this->assertDatabaseHas('ai_tenant_monthly_usage', [
+            'tenant_id' => $tenant->id,
+            'month_key' => now()->format('Y-m'),
+            'free_credits_used' => 0,
+        ]);
+        $this->assertEquals(20, $tenant->fresh()->ai_free_tier_credits);
+        $this->assertEquals(2000.00, $tenant->fresh()->ai_monthly_budget_ceiling_kes);
+        $this->assertTrue((bool) $tenant->fresh()->ai_metered_billing_enabled);
         $this->assertDatabaseHas('sms_wallets', [
             'tenant_id' => $tenant->id,
         ]);
@@ -267,15 +275,16 @@ class RegistrationTest extends TestCase
             ->where('tenantName', 'Zero State ISP')
             ->where('onboardingStatus.status', 'ready')
             ->where('onboardingStatus.can_retry', false)
+            ->where('onboardingState.has_router', false)
+            ->where('onboardingState.has_plan', false)
+            ->where('onboardingState.is_complete', false)
         );
 
         $routersResponse = $this->get('/routers');
         $routersResponse->assertStatus(200);
         $routersResponse->assertInertia(fn ($page) => $page
             ->component('Network/Routers')
-            ->where('onboardingState.has_router', false)
-            ->where('onboardingState.has_plan', false)
-            ->where('onboardingState.is_complete', false)
+            ->where('tenantName', 'Zero State ISP')
         );
     }
 

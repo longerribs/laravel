@@ -67,6 +67,12 @@ class TenantOnboardingController extends Controller
                 'desc' => '14-day full feature trial license generated and activated',
                 'status' => $resolveStageStatus('license'),
             ],
+            [
+                'key' => 'ai',
+                'title' => 'ELARA AI Welcome Tier',
+                'desc' => '20 free welcome AI credits & metered safety ceiling provisioned',
+                'status' => $resolveStageStatus('ai'),
+            ],
         ];
 
         return response()->json([

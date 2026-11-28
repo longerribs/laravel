@@ -37,6 +37,7 @@ const stageLabels = {
     workspace: 'Workspace and preview portal',
     sms: 'SMS wallet and settings',
     license: 'Evaluation license',
+    ai: 'ELARA AI welcome credits',
 };
 
 const retry = () => {

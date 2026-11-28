@@ -158,6 +158,10 @@ class PlatformLicensingService
             // Configured Additional Services (Default KES 0.00)
             $additionalServices = config('licensing.services', []);
             foreach ($additionalServices as $type => $srv) {
+                if ($type === 'elara_ai') {
+                    continue; // Handled dynamically below to reflect live usage or free tier
+                }
+
                 PlatformInvoiceItem::create([
                     'platform_invoice_id' => $invoice->id,
                     'service_type' => $type,
@@ -169,15 +173,37 @@ class PlatformLicensingService
                 ]);
             }
 
-            // Append Unbilled ELARA AI Metered Usage
-            $meteredUsages = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
-                ->where('is_invoiced', false)
-                ->where('total_cost_kes', '>', 0)
-                ->get();
+            // Append Unbilled ELARA AI Metered Usage or Free Tier Line Item
+            $this->attachAiLineItem($invoice, $tenant, $exchangeRate);
 
-            $totalAiKes = 0.00;
-            $totalAiUsd = 0.00;
+            return $invoice;
+        });
 
+        $this->sendInvoiceSms($tenant, $invoice);
+
+        return $invoice;
+    }
+
+    /**
+     * Attach ELARA AI line item to an invoice (either metered overage or free tier KES 0.00).
+     */
+    public function attachAiLineItem(PlatformInvoice $invoice, Tenant $tenant, ?float $exchangeRate = null): void
+    {
+        if ($invoice->items()->where('service_type', 'elara_ai')->exists()) {
+            return;
+        }
+
+        $exchangeRate = $exchangeRate ?: (float) ($invoice->exchange_rate ?: 1.0000);
+
+        $meteredUsages = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
+            ->where('is_invoiced', false)
+            ->where('total_cost_kes', '>', 0)
+            ->get();
+
+        $totalAiKes = 0.00;
+        $totalAiUsd = 0.00;
+
+        if ($meteredUsages->isNotEmpty()) {
             foreach ($meteredUsages as $meteredUsage) {
                 $totalAiKes += (float) $meteredUsage->total_cost_kes;
                 $totalAiUsd += (float) $meteredUsage->total_cost_usd;
@@ -214,13 +240,29 @@ class PlatformLicensingService
                 $invoice->base_amount_usd += $totalAiUsd;
                 $invoice->save();
             }
+        } else {
+            // Free Tier / Zero Usage: Show explicit line item at KES 0.00
+            $freeCredits = (int) ($tenant->ai_free_tier_credits ?? config('ai.pricing.default_free_tier_credits', 20));
+            $usage = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
+                ->where('month_key', now()->format('Y-m'))
+                ->first();
+            $usedCredits = (int) ($usage?->free_credits_used ?? 0);
 
-            return $invoice;
-        });
-
-        $this->sendInvoiceSms($tenant, $invoice);
-
-        return $invoice;
+            PlatformInvoiceItem::create([
+                'platform_invoice_id' => $invoice->id,
+                'service_type' => 'elara_ai',
+                'description' => "ELARA AI Copilot (Free Tier: {$usedCredits}/{$freeCredits} Credits Used)",
+                'currency' => 'KES',
+                'base_amount' => 0.00,
+                'exchange_rate' => 1.0000,
+                'amount_kes' => 0.00,
+                'metadata' => [
+                    'is_free_tier' => true,
+                    'free_credits_total' => $freeCredits,
+                    'free_credits_used' => $usedCredits,
+                ],
+            ]);
+        }
     }
 
     /**

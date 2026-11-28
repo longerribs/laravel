@@ -6,6 +6,7 @@ use App\Models\Tenant;
 use App\Models\TenantOnboarding;
 use App\Models\TenantUser;
 use App\Models\User;
+use App\Services\AI\AiMeteredBillingService;
 use App\Services\Licensing\PlatformLicensingService;
 use Database\Seeders\OutreachSmsSeeder;
 use Database\Seeders\TenantStarterWorkspaceSeeder;
@@ -27,6 +28,7 @@ class TenantRegistrationService
         private readonly PlatformLicensingService $licensingService,
         private readonly TenantStarterWorkspaceSeeder $workspaceSeeder,
         private readonly OutreachSmsSeeder $smsSeeder,
+        private readonly AiMeteredBillingService $aiBillingService,
     ) {}
 
     public function register(array $data): array
@@ -124,6 +126,7 @@ class TenantRegistrationService
             'workspace' => fn () => $this->workspaceSeeder->run($tenant->id),
             'sms' => fn () => $this->smsSeeder->run($tenant->id),
             'license' => fn () => $this->licensingService->getOrInitLicense($tenant),
+            'ai' => fn () => $this->aiBillingService->getBillingStatus($tenant),
         ];
 
         foreach ($stages as $stage => $initialize) {
@@ -172,13 +175,13 @@ class TenantRegistrationService
 
     private function nextStage(array $completedSteps): string
     {
-        foreach (['workspace', 'sms', 'license'] as $stage) {
+        foreach (['workspace', 'sms', 'license', 'ai'] as $stage) {
             if (! in_array($stage, $completedSteps, true)) {
                 return $stage;
             }
         }
 
-        return 'license';
+        return 'ai';
     }
 
     private function failureMessage(string $stage): string
@@ -187,6 +190,7 @@ class TenantRegistrationService
             'workspace' => 'Workspace setup could not finish. Please retry setup.',
             'sms' => 'SMS setup could not finish. Please retry setup.',
             'license' => 'Trial setup could not finish. Please retry setup.',
+            'ai' => 'AI assistant setup could not finish. Please retry setup.',
             default => 'Setup could not finish. Please retry setup.',
         };
     }
@@ -215,6 +219,10 @@ class TenantRegistrationService
                     'status' => 'trial',
                     'timezone' => 'Africa/Nairobi',
                     'currency' => 'KES',
+                    'ai_monthly_budget_ceiling_kes' => 2000.00,
+                    'ai_pricing_multiplier' => 1.0000,
+                    'ai_free_tier_credits' => 20,
+                    'ai_metered_billing_enabled' => true,
                 ]));
             } catch (QueryException $exception) {
                 if (! $this->isUniqueConstraintViolation($exception)) {

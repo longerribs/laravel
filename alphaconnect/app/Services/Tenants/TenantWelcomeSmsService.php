@@ -66,7 +66,7 @@ class TenantWelcomeSmsService
         }
 
         $message = sprintf(
-            'Welcome to ALPHACONNECT, %s. Your %s ISP workspace is ready. Your 14-day evaluation license and 10 SMS welcome units are active.',
+            'Welcome to ALPHACONNECT, %s. Your %s ISP workspace is ready. Your 14-day evaluation license, 10 SMS units, and 20 free ELARA AI credits are active.',
             $this->sanitizeName($ownerName),
             $tenant->name,
         );

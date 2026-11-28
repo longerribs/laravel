@@ -38,8 +38,7 @@ Thumbs.db
 *.backup
 
 # VitePress & Cache Artefacts
-docs/.vitepress/cache
-docs/.vitepress/dist
+
 
 # Package Manager Logs
 npm-debug.log*

@@ -51,5 +51,9 @@ return [
             'name' => 'Software Patching & Core Engine Updates',
             'amount_kes' => 0.00,
         ],
+        'elara_ai' => [
+            'name' => 'ELARA AI Copilot (20 Free Tier Credits / Metered)',
+            'amount_kes' => 0.00,
+        ],
     ],
 ];

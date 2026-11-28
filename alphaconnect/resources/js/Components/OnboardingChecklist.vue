@@ -53,6 +53,15 @@ const steps = computed(() => [
         icon: MessageSquare,
     },
     {
+        id: 'ai',
+        title: 'ELARA AI Copilot & Free Tier Allowance',
+        desc: '20 free welcome AI credits activated. Get instant answers on network config, tickets, and revenue.',
+        completed: true, // Auto-provisioned during onboarding
+        actionText: 'Open ELARA AI',
+        routeName: 'ai.index',
+        icon: Sparkles,
+    },
+    {
         id: 'billing',
         title: 'Set Up Payment Gateway',
         desc: 'Connect your M-Pesa Paybill or Till number to enable automated subscriber payments.',

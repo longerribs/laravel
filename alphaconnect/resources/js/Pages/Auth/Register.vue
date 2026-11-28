@@ -54,6 +54,12 @@ const liveStages = ref([
         desc: 'Activating your 14-day full feature trial license',
         status: 'pending',
     },
+    {
+        key: 'ai',
+        title: 'ELARA AI Welcome Tier',
+        desc: 'Seeding 20 free welcome AI credits & safety budget ceiling',
+        status: 'pending',
+    },
 ]);
 
 const form = useForm({
@@ -556,7 +562,7 @@ onUnmounted(() => {
             <!-- Starter perks badge -->
             <div class="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs">
                 <Sparkles class="w-4 h-4 shrink-0 text-emerald-400" />
-                <span>Includes a <strong>14-day full feature trial</strong> with 10 SMS credits and custom captive portal.</span>
+                <span>Includes a <strong>14-day full feature trial</strong> with 10 SMS credits, 20 free ELARA AI credits, and custom captive portal.</span>
             </div>
 
             <!-- Submit action -->
