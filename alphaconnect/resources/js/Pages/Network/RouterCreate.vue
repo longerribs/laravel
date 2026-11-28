@@ -128,80 +128,80 @@ const submit = () => {
                 <div class="flex items-center gap-3">
                     <Link
                         :href="route('routers.index')"
-                        class="p-2 rounded-xl bg-[#12141a] border border-[#232733] text-slate-400 hover:text-white"
+                        class="p-2 rounded-xl bg-[var(--surface-card)] border border-[var(--border-card)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-amber-500/40 transition-all"
                     >
                         <ChevronLeft class="h-4 w-4" />
                     </Link>
                     <div>
-                        <h1 class="text-2xl font-black text-white flex items-center gap-2">
+                        <h1 class="text-2xl font-black text-[var(--text-main)] flex items-center gap-2">
                             Add MikroTik Router
                         </h1>
-                        <p class="text-xs text-slate-400 mt-0.5">
+                        <p class="text-xs text-[var(--text-muted)] mt-0.5">
                             Step {{ currentStep }} of 6: Guided Provisioning & Hardware Configuration
                         </p>
                     </div>
                 </div>
 
                 <!-- Simulation Mode Badge -->
-                <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-500 text-xs font-semibold">
                     <div class="h-2 w-2 rounded-full bg-amber-400 animate-pulse"></div>
                     Hardware Simulation Lab Mode Active
                 </div>
             </div>
 
             <!-- Wizard Step Stepper -->
-            <div class="grid grid-cols-6 gap-2 bg-[#0d0f14] p-3 rounded-2xl border border-[var(--border-card)] text-center text-xs font-bold">
-                <div :class="['py-2 rounded-xl transition-all', currentStep === 1 ? 'bg-[#F59E0B] text-black' : currentStep > 1 ? 'text-emerald-400 bg-emerald-950/20' : 'text-slate-500']">
+            <div class="grid grid-cols-6 gap-2 bg-[var(--surface-card)] p-3 rounded-2xl border border-[var(--border-card)] text-center text-xs font-bold">
+                <div :class="['py-2 rounded-xl transition-all', currentStep === 1 ? 'bg-amber-500 text-black' : currentStep > 1 ? 'text-emerald-500 bg-emerald-500/10' : 'text-[var(--text-muted)]']">
                     1. Identity
                 </div>
-                <div :class="['py-2 rounded-xl transition-all', currentStep === 2 ? 'bg-[#F59E0B] text-black' : currentStep > 2 ? 'text-emerald-400 bg-emerald-950/20' : 'text-slate-500']">
+                <div :class="['py-2 rounded-xl transition-all', currentStep === 2 ? 'bg-amber-500 text-black' : currentStep > 2 ? 'text-emerald-500 bg-emerald-500/10' : 'text-[var(--text-muted)]']">
                     2. Services
                 </div>
-                <div :class="['py-2 rounded-xl transition-all', currentStep === 3 ? 'bg-[#F59E0B] text-black' : currentStep > 3 ? 'text-emerald-400 bg-emerald-950/20' : 'text-slate-500']">
+                <div :class="['py-2 rounded-xl transition-all', currentStep === 3 ? 'bg-amber-500 text-black' : currentStep > 3 ? 'text-emerald-500 bg-emerald-500/10' : 'text-[var(--text-muted)]']">
                     3. Interfaces
                 </div>
-                <div :class="['py-2 rounded-xl transition-all', currentStep === 4 ? 'bg-[#F59E0B] text-black' : currentStep > 4 ? 'text-emerald-400 bg-emerald-950/20' : 'text-slate-500']">
+                <div :class="['py-2 rounded-xl transition-all', currentStep === 4 ? 'bg-amber-500 text-black' : currentStep > 4 ? 'text-emerald-500 bg-emerald-500/10' : 'text-[var(--text-muted)]']">
                     4. Hotspot
                 </div>
-                <div :class="['py-2 rounded-xl transition-all', currentStep === 5 ? 'bg-[#F59E0B] text-black' : currentStep > 5 ? 'text-emerald-400 bg-emerald-950/20' : 'text-slate-500']">
+                <div :class="['py-2 rounded-xl transition-all', currentStep === 5 ? 'bg-amber-500 text-black' : currentStep > 5 ? 'text-emerald-500 bg-emerald-500/10' : 'text-[var(--text-muted)]']">
                     5. PPPoE
                 </div>
-                <div :class="['py-2 rounded-xl transition-all', currentStep === 6 ? 'bg-[#F59E0B] text-black' : 'text-slate-500']">
+                <div :class="['py-2 rounded-xl transition-all', currentStep === 6 ? 'bg-amber-500 text-black' : 'text-[var(--text-muted)]']">
                     6. Provision
                 </div>
             </div>
 
             <!-- Form Cards by Step -->
-            <div class="bg-[#0b0d12] border border-[#1b1f2b] p-6 rounded-2xl space-y-6">
+            <div class="bg-[var(--surface-card)] border border-[var(--border-card)] p-6 rounded-2xl space-y-6">
                 <!-- STEP 1: Router Identification -->
                 <div v-if="currentStep === 1" class="space-y-5">
                     <div>
-                        <h2 class="text-lg font-bold text-white">Step 1 — Router Identification</h2>
-                        <p class="text-xs text-slate-400 mt-1">Specify device name, identity label, and target hardware architecture.</p>
+                        <h2 class="text-lg font-bold text-[var(--text-main)]">Step 1 — Router Identification</h2>
+                        <p class="text-xs text-[var(--text-muted)] mt-1">Specify device name, identity label, and target hardware architecture.</p>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">Router Name *</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">Router Name *</label>
                             <input
                                 v-model="form.name"
                                 required
                                 placeholder="e.g. Alpha1, Molo-Station-1"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] placeholder-[var(--text-muted)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">Router Identity (Host Name)</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">Router Identity (Host Name)</label>
                             <input
                                 v-model="form.identity"
                                 placeholder="e.g. ALPHA1 (Auto-derived if empty)"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] placeholder-[var(--text-muted)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                     </div>
 
                     <div>
-                        <label class="block text-xs font-bold text-slate-300 mb-1.5">Hardware Model Preset</label>
+                        <label class="block text-xs font-bold text-[var(--text-main)] mb-1.5">Hardware Model Preset</label>
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                             <button
                                 v-for="p in modelPresets"
@@ -211,36 +211,36 @@ const submit = () => {
                                 :class="[
                                     'p-3 rounded-xl border text-left text-xs font-mono transition-all',
                                     form.model === p.name
-                                        ? 'border-amber-500 bg-amber-500/10 text-amber-300 shadow-md'
-                                        : 'border-[#232733] bg-[#12141a] text-slate-400 hover:text-white'
+                                        ? 'border-amber-500 bg-amber-500/10 text-amber-500 shadow-md'
+                                        : 'border-[var(--border-card)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-amber-500/40'
                                 ]"
                             >
                                 <div class="font-bold">{{ p.name }}</div>
-                                <div class="text-[10px] text-slate-500 mt-1">{{ p.ports }} Ethernet Ports · {{ p.arch }}</div>
+                                <div class="text-[10px] text-[var(--text-muted)] mt-1">{{ p.ports }} Ethernet Ports · {{ p.arch }}</div>
                             </button>
                         </div>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">RouterOS Version</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">RouterOS Version</label>
                             <input
                                 v-model="form.routeros_version"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">Site / Physical Location</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">Site / Physical Location</label>
                             <input
                                 v-model="form.location"
                                 placeholder="e.g. Nairobi Central Node, Tower 2"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] placeholder-[var(--text-muted)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                     </div>
 
-                    <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between text-xs">
-                        <span class="text-slate-300 font-medium">Operate in Virtual Router Simulation Lab (No physical router needed)</span>
+                    <div class="p-3 rounded-xl bg-[var(--border-card)] border border-[var(--border-card)] flex items-center justify-between text-xs">
+                        <span class="text-[var(--text-main)] font-medium">Operate in Virtual Router Simulation Lab (No physical router needed)</span>
                         <input type="checkbox" v-model="form.is_simulated" class="h-4 w-4 rounded accent-amber-500" />
                     </div>
                 </div>
@@ -248,8 +248,8 @@ const submit = () => {
                 <!-- STEP 2: Service Type Selection -->
                 <div v-else-if="currentStep === 2" class="space-y-5">
                     <div>
-                        <h2 class="text-lg font-bold text-white">Step 2 — Choose Service Type</h2>
-                        <p class="text-xs text-slate-400 mt-1">Select which subscriber authentication mechanisms this router will enforce.</p>
+                        <h2 class="text-lg font-bold text-[var(--text-main)]">Step 2 — Choose Service Type</h2>
+                        <p class="text-xs text-[var(--text-muted)] mt-1">Select which subscriber authentication mechanisms this router will enforce.</p>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -259,14 +259,14 @@ const submit = () => {
                             :class="[
                                 'p-5 rounded-2xl border text-left transition-all flex flex-col justify-between h-44',
                                 serviceSelection === 'hotspot'
-                                    ? 'border-amber-500 bg-amber-500/10 text-white shadow-xl shadow-amber-500/10'
-                                    : 'border-[#232733] bg-[#12141a] text-slate-400 hover:text-white'
+                                    ? 'border-amber-500 bg-amber-500/10 text-[var(--text-main)] shadow-xl shadow-amber-500/10'
+                                    : 'border-[var(--border-card)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-amber-500/30'
                             ]"
                         >
                             <Radio class="h-7 w-7 text-amber-500" />
                             <div>
                                 <div class="font-black text-sm">Option A: Hotspot Only</div>
-                                <div class="text-[11px] text-slate-400 mt-1">Prepaid vouchers, captive portals, and guest WiFi logins.</div>
+                                <div class="text-[11px] text-[var(--text-muted)] mt-1">Prepaid vouchers, captive portals, and guest WiFi logins.</div>
                             </div>
                         </button>
 
@@ -276,14 +276,14 @@ const submit = () => {
                             :class="[
                                 'p-5 rounded-2xl border text-left transition-all flex flex-col justify-between h-44',
                                 serviceSelection === 'pppoe'
-                                    ? 'border-amber-500 bg-amber-500/10 text-white shadow-xl shadow-amber-500/10'
-                                    : 'border-[#232733] bg-[#12141a] text-slate-400 hover:text-white'
+                                    ? 'border-amber-500 bg-amber-500/10 text-[var(--text-main)] shadow-xl shadow-amber-500/10'
+                                    : 'border-[var(--border-card)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-amber-500/30'
                             ]"
                         >
                             <Server class="h-7 w-7 text-emerald-400" />
                             <div>
                                 <div class="font-black text-sm">Option B: PPPoE Only</div>
-                                <div class="text-[11px] text-slate-400 mt-1">Fixed broadband subscribers, CPE authentication, and queues.</div>
+                                <div class="text-[11px] text-[var(--text-muted)] mt-1">Fixed broadband subscribers, CPE authentication, and queues.</div>
                             </div>
                         </button>
 
@@ -293,14 +293,14 @@ const submit = () => {
                             :class="[
                                 'p-5 rounded-2xl border text-left transition-all flex flex-col justify-between h-44',
                                 serviceSelection === 'both'
-                                    ? 'border-amber-500 bg-amber-500/10 text-white shadow-xl shadow-amber-500/10'
-                                    : 'border-[#232733] bg-[#12141a] text-slate-400 hover:text-white'
+                                    ? 'border-amber-500 bg-amber-500/10 text-[var(--text-main)] shadow-xl shadow-amber-500/10'
+                                    : 'border-[var(--border-card)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-amber-500/30'
                             ]"
                         >
                             <Layers class="h-7 w-7 text-indigo-400" />
                             <div>
                                 <div class="font-black text-sm">Option C: Hotspot + PPPoE</div>
-                                <div class="text-[11px] text-slate-400 mt-1">Unified hybrid router serving both captive portals and fixed subscribers.</div>
+                                <div class="text-[11px] text-[var(--text-muted)] mt-1">Unified hybrid router serving both captive portals and fixed subscribers.</div>
                             </div>
                         </button>
                     </div>
@@ -309,13 +309,13 @@ const submit = () => {
                 <!-- STEP 3: Interface & Bridge Mapping -->
                 <div v-else-if="currentStep === 3" class="space-y-5">
                     <div>
-                        <h2 class="text-lg font-bold text-white">Step 3 — Ethernet Discovery & Port Mapping</h2>
-                        <p class="text-xs text-slate-400 mt-1">Map physical ports to roles and bridges. WAN ports are strictly protected from LAN bridge grouping.</p>
+                        <h2 class="text-lg font-bold text-[var(--text-main)]">Step 3 — Ethernet Discovery & Port Mapping</h2>
+                        <p class="text-xs text-[var(--text-muted)] mt-1">Map physical ports to roles and bridges. WAN ports are strictly protected from LAN bridge grouping.</p>
                     </div>
 
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-xs font-mono">
-                            <thead class="border-b border-slate-800 text-slate-400">
+                            <thead class="border-b border-[var(--border-card)] text-[var(--text-muted)]">
                                 <tr>
                                     <th class="py-2 px-3">Port</th>
                                     <th class="py-2 px-3">Role</th>
@@ -323,13 +323,13 @@ const submit = () => {
                                     <th class="py-2 px-3">Status</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-800/60">
+                            <tbody class="divide-y divide-[var(--border-card)]">
                                 <tr v-for="(iface, idx) in form.interfaces" :key="iface.name">
-                                    <td class="py-2.5 px-3 font-bold text-white">{{ iface.name }}</td>
+                                    <td class="py-2.5 px-3 font-bold text-[var(--text-main)]">{{ iface.name }}</td>
                                     <td class="py-2.5 px-3">
                                         <select
                                             v-model="iface.role"
-                                            class="bg-[#12141a] border border-[#232733] rounded-lg px-2.5 py-1 text-xs text-white"
+                                            class="bg-[var(--surface-card)] border border-[var(--border-card)] rounded-lg px-2.5 py-1 text-xs text-[var(--text-main)] focus:outline-none focus:border-amber-500"
                                         >
                                             <option value="WAN">WAN / Uplink</option>
                                             <option value="Hotspot LAN">Hotspot LAN</option>
@@ -342,12 +342,12 @@ const submit = () => {
                                         <input
                                             v-if="iface.role !== 'WAN' && iface.role !== 'Reserved'"
                                             v-model="iface.bridge"
-                                            class="bg-[#12141a] border border-[#232733] rounded-lg px-2 py-1 text-xs text-slate-300 w-32"
+                                            class="bg-[var(--surface-card)] border border-[var(--border-card)] rounded-lg px-2 py-1 text-xs text-[var(--text-main)] w-32 focus:outline-none focus:border-amber-500"
                                         />
-                                        <span v-else class="text-slate-500">—</span>
+                                        <span v-else class="text-[var(--text-muted)]">—</span>
                                     </td>
                                     <td class="py-2.5 px-3">
-                                        <span :class="['px-2 py-0.5 rounded text-[10px] font-bold', iface.role === 'WAN' ? 'bg-amber-950 text-amber-300' : 'bg-emerald-950 text-emerald-300']">
+                                        <span :class="['px-2 py-0.5 rounded text-[10px] font-bold', iface.role === 'WAN' ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20']">
                                             {{ iface.role === 'WAN' ? 'UPLINK' : 'MEMBER' }}
                                         </span>
                                     </td>
@@ -360,23 +360,23 @@ const submit = () => {
                 <!-- STEP 4: Hotspot Configuration -->
                 <div v-else-if="currentStep === 4" class="space-y-5">
                     <div>
-                        <h2 class="text-lg font-bold text-white">Step 4 — Hotspot & Captive Portal Setup</h2>
-                        <p class="text-xs text-slate-400 mt-1">Configure captive portal server profile and RADIUS accounting update frequency.</p>
+                        <h2 class="text-lg font-bold text-[var(--text-main)]">Step 4 — Hotspot & Captive Portal Setup</h2>
+                        <p class="text-xs text-[var(--text-muted)] mt-1">Configure captive portal server profile and RADIUS accounting update frequency.</p>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">Hotspot Server Name</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">Hotspot Server Name</label>
                             <input
                                 v-model="form.hotspot_config.server_name"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">Address Pool Range</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">Address Pool Range</label>
                             <input
                                 v-model="form.hotspot_config.ip_pool"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                     </div>
@@ -385,23 +385,23 @@ const submit = () => {
                 <!-- STEP 5: PPPoE Configuration -->
                 <div v-else-if="currentStep === 5" class="space-y-5">
                     <div>
-                        <h2 class="text-lg font-bold text-white">Step 5 — PPPoE Server Configuration</h2>
-                        <p class="text-xs text-slate-400 mt-1">Configure subscriber access pools, MTU/MRU, and AAA integration.</p>
+                        <h2 class="text-lg font-bold text-[var(--text-main)]">Step 5 — PPPoE Server Configuration</h2>
+                        <p class="text-xs text-[var(--text-muted)] mt-1">Configure subscriber access pools, MTU/MRU, and AAA integration.</p>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">PPPoE Service Name</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">PPPoE Service Name</label>
                             <input
                                 v-model="form.pppoe_config.service_name"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1">Local Gateway IP</label>
+                            <label class="block text-xs font-bold text-[var(--text-main)] mb-1">Local Gateway IP</label>
                             <input
                                 v-model="form.pppoe_config.local_ip"
-                                class="w-full px-3.5 py-2.5 bg-[#12141a] border border-[#232733] rounded-xl text-xs text-white"
+                                class="w-full px-3.5 py-2.5 bg-[var(--surface-card)] border border-[var(--border-card)] rounded-xl text-xs text-[var(--text-main)] focus:outline-none focus:border-amber-500"
                             />
                         </div>
                     </div>
@@ -410,25 +410,25 @@ const submit = () => {
                 <!-- STEP 6: Review & Finalize -->
                 <div v-else-if="currentStep === 6" class="space-y-5">
                     <div>
-                        <h2 class="text-lg font-bold text-white">Step 6 — Review & Provision Router</h2>
-                        <p class="text-xs text-slate-400 mt-1">Finalize onboarding. The system will register the NAS and generate your custom RouterOS .rsc script.</p>
+                        <h2 class="text-lg font-bold text-[var(--text-main)]">Step 6 — Review & Provision Router</h2>
+                        <p class="text-xs text-[var(--text-muted)] mt-1">Finalize onboarding. The system will register the NAS and generate your custom RouterOS .rsc script.</p>
                     </div>
 
-                    <div class="bg-[#12141a] p-4 rounded-xl border border-slate-800 space-y-2 text-xs font-mono">
-                        <div class="flex justify-between"><span class="text-slate-500">Router Name:</span> <span class="text-white font-bold">{{ form.name }}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-500">Hardware Model:</span> <span class="text-amber-400">{{ form.model }}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-500">Services:</span> <span class="text-emerald-400">{{ form.services.hotspot ? 'Hotspot' : '' }} {{ form.services.pppoe ? '· PPPoE' : '' }}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-500">Simulation Lab:</span> <span class="text-amber-300">{{ form.is_simulated ? 'Enabled' : 'Disabled' }}</span></div>
+                    <div class="bg-[var(--border-card)] p-4 rounded-xl border border-[var(--border-card)] space-y-2 text-xs font-mono">
+                        <div class="flex justify-between"><span class="text-[var(--text-muted)]">Router Name:</span> <span class="text-[var(--text-main)] font-bold">{{ form.name }}</span></div>
+                        <div class="flex justify-between"><span class="text-[var(--text-muted)]">Hardware Model:</span> <span class="text-amber-500">{{ form.model }}</span></div>
+                        <div class="flex justify-between"><span class="text-[var(--text-muted)]">Services:</span> <span class="text-emerald-500">{{ form.services.hotspot ? 'Hotspot' : '' }} {{ form.services.pppoe ? '· PPPoE' : '' }}</span></div>
+                        <div class="flex justify-between"><span class="text-[var(--text-muted)]">Simulation Lab:</span> <span class="text-amber-500">{{ form.is_simulated ? 'Enabled' : 'Disabled' }}</span></div>
                     </div>
                 </div>
 
                 <!-- Wizard Navigation Buttons -->
-                <div class="flex items-center justify-between pt-4 border-t border-slate-800">
+                <div class="flex items-center justify-between pt-4 border-t border-[var(--border-card)]">
                     <button
                         v-if="currentStep > 1"
                         type="button"
                         @click="prevStep"
-                        class="px-4 py-2 rounded-xl bg-[#12141a] border border-[#232733] text-xs font-bold text-slate-300 hover:text-white"
+                        class="px-4 py-2 rounded-xl bg-[var(--surface-card)] border border-[var(--border-card)] text-xs font-bold text-[var(--text-main)] hover:border-amber-500/40 transition-all"
                     >
                         ← Back
                     </button>
@@ -457,4 +457,3 @@ const submit = () => {
         </div>
     </AuthenticatedLayout>
 </template>
-

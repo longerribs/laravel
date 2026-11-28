@@ -285,3 +285,4 @@ $radStats = Cache::remember("router_traffic_{$router->id}", 900, function () use
 | [`app/Modules/Network/Controllers/RouterProvisioningController.php`](../../../alphaconnect/app/Modules/Network/Controllers/RouterProvisioningController.php) | Token, script, heartbeat endpoints |
 | [`database/migrations/2026_11_28_000001_enhance_routers_and_add_router_events.php`](../../../alphaconnect/database/migrations/2026_11_28_000001_enhance_routers_and_add_router_events.php) | Schema migration |
 | [`tests/Feature/RouterManagementTest.php`](../../../alphaconnect/tests/Feature/RouterManagementTest.php) | Feature test suite |
+
