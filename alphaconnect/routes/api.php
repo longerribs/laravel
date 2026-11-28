@@ -59,6 +59,8 @@ Route::middleware([
     'auth:sanctum,web',
 ])->group(function () {
     Route::get('ai/conversations', [AIConversationController::class, 'index'])->name('ai.conversations.index');
+    Route::get('ai/billing-status', [AIController::class, 'billingStatus'])->name('ai.billing.status');
+    Route::patch('ai/tenant-settings', [AIController::class, 'updateTenantSettings'])->name('ai.tenant.settings');
     Route::get('ai/suggestions', [AIController::class, 'suggestions'])->name('ai.suggestions');
     Route::post('ai/chat/stream', [AIController::class, 'stream'])->name('ai.chat.stream');
     Route::post('ai/conversations', [AIConversationController::class, 'store'])->name('ai.conversations.store');

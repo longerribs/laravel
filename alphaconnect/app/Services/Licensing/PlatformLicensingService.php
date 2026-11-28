@@ -2,6 +2,7 @@
 
 namespace App\Services\Licensing;
 
+use App\Models\AiTenantMonthlyUsage;
 use App\Models\PlatformInvoice;
 use App\Models\PlatformInvoiceItem;
 use App\Models\PlatformLicensePayment;
@@ -21,8 +22,7 @@ class PlatformLicensingService
         protected FxRateService $fxRateService,
         protected TalkSasaSmsService $smsService,
         protected DarajaClient $darajaClient
-    ) {
-    }
+    ) {}
 
     /**
      * Retrieve or initialize the tenant's license record with a 14-day trial.
@@ -31,7 +31,7 @@ class PlatformLicensingService
     {
         $license = $tenant->license;
 
-        if (!$license) {
+        if (! $license) {
             $trialDays = config('licensing.trial_days', 14);
             $now = now();
             $trialEnd = (clone $now)->addDays($trialDays);
@@ -121,7 +121,7 @@ class PlatformLicensingService
         $exchangeRate = (float) $fxData['rate'];
         $licenseAmountKes = round($baseUsd * $exchangeRate, 2);
 
-        $invoiceNumber = 'ALN-INV-' . date('Ym') . '-' . str_pad($tenant->id, 3, '0', STR_PAD_LEFT) . '-' . strtoupper(Str::random(4));
+        $invoiceNumber = 'ALN-INV-'.date('Ym').'-'.str_pad($tenant->id, 3, '0', STR_PAD_LEFT).'-'.strtoupper(Str::random(4));
 
         $description = $isTrial
             ? "AlphaConnect Platform License (First 30 Days post-trial: {$cycleStart} to {$cycleEnd})"
@@ -169,6 +169,52 @@ class PlatformLicensingService
                 ]);
             }
 
+            // Append Unbilled ELARA AI Metered Usage
+            $meteredUsages = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
+                ->where('is_invoiced', false)
+                ->where('total_cost_kes', '>', 0)
+                ->get();
+
+            $totalAiKes = 0.00;
+            $totalAiUsd = 0.00;
+
+            foreach ($meteredUsages as $meteredUsage) {
+                $totalAiKes += (float) $meteredUsage->total_cost_kes;
+                $totalAiUsd += (float) $meteredUsage->total_cost_usd;
+
+                PlatformInvoiceItem::create([
+                    'platform_invoice_id' => $invoice->id,
+                    'service_type' => 'elara_ai',
+                    'description' => "ELARA AI Metered Usage ({$meteredUsage->total_tokens} tokens across {$meteredUsage->metered_queries_count} queries for cycle {$meteredUsage->month_key})",
+                    'currency' => 'KES',
+                    'base_amount' => (float) $meteredUsage->total_cost_usd,
+                    'exchange_rate' => $exchangeRate,
+                    'amount_kes' => (float) $meteredUsage->total_cost_kes,
+                    'metadata' => [
+                        'prompt_tokens' => $meteredUsage->prompt_tokens,
+                        'completion_tokens' => $meteredUsage->completion_tokens,
+                        'total_tokens' => $meteredUsage->total_tokens,
+                        'queries_count' => $meteredUsage->metered_queries_count,
+                        'month_key' => $meteredUsage->month_key,
+                        'multiplier' => (float) ($tenant->ai_pricing_multiplier ?? 1.0000),
+                    ],
+                    'ai_tenant_monthly_usage_id' => $meteredUsage->id,
+                ]);
+
+                $meteredUsage->update([
+                    'is_invoiced' => true,
+                    'platform_invoice_id' => $invoice->id,
+                    'invoiced_at' => now(),
+                ]);
+            }
+
+            if ($totalAiKes > 0) {
+                $invoice->ai_metered_amount_kes = $totalAiKes;
+                $invoice->total_amount_kes += $totalAiKes;
+                $invoice->base_amount_usd += $totalAiUsd;
+                $invoice->save();
+            }
+
             return $invoice;
         });
 
@@ -198,16 +244,19 @@ class PlatformLicensingService
             $result = $this->smsService->sendSms($phone, $message, $senderId);
             if (empty($result['success'])) {
                 Log::channel('sms')->warning(
-                    "[Platform Licensing] Invoice SMS provider rejected invoice [{$invoice->invoice_number}]: " . ($result['message'] ?? 'unknown provider failure')
+                    "[Platform Licensing] Invoice SMS provider rejected invoice [{$invoice->invoice_number}]: ".($result['message'] ?? 'unknown provider failure')
                 );
+
                 return false;
             }
 
             $invoice->update(['sms_notified_at' => now()]);
             Log::channel('sms')->info("[Platform Licensing] Invoice SMS sent to tenant [{$tenant->name}] at [{$phone}].");
+
             return true;
         } catch (\Throwable $e) {
-            Log::channel('sms')->error("[Platform Licensing] Failed to send Invoice SMS to [{$phone}]: " . $e->getMessage());
+            Log::channel('sms')->error("[Platform Licensing] Failed to send Invoice SMS to [{$phone}]: ".$e->getMessage());
+
             return false;
         }
     }
@@ -221,11 +270,11 @@ class PlatformLicensingService
         $tenant = $invoice->tenant;
         $normalizedPhone = DarajaClient::normalizePhone($phone);
         $amount = (float) $invoice->total_amount_kes;
-        $accountRef = substr('LIC-' . $invoice->invoice_number, 0, 12);
-        $description = substr('AlphaConnect License ' . $invoice->invoice_number, 0, 32);
+        $accountRef = substr('LIC-'.$invoice->invoice_number, 0, 12);
+        $description = substr('AlphaConnect License '.$invoice->invoice_number, 0, 32);
 
         // Create pending payment record before STK push
-        $transRef = 'LIC-STK-' . strtoupper(Str::random(8));
+        $transRef = 'LIC-STK-'.strtoupper(Str::random(8));
         $payment = PlatformLicensePayment::create([
             'tenant_id' => $tenant->id,
             'platform_invoice_id' => $invoice->id,
@@ -269,7 +318,7 @@ class PlatformLicensingService
             'provider_result_desc' => $stkResult['message'] ?? 'STK Push initiation failed',
         ]);
 
-        Log::error("[Platform Licensing] STK Push failed for invoice [{$invoice->invoice_number}]: " . json_encode($stkResult));
+        Log::error("[Platform Licensing] STK Push failed for invoice [{$invoice->invoice_number}]: ".json_encode($stkResult));
 
         return [
             'success' => false,
@@ -300,13 +349,14 @@ class PlatformLicensingService
                 ->lockForUpdate()
                 ->first();
 
-            if (!$payment) {
+            if (! $payment) {
                 return false;
             }
 
             // Idempotent — already finalised
-            if (!in_array($payment->status, ['pending'])) {
+            if (! in_array($payment->status, ['pending'])) {
                 Log::info("[Platform Licensing] Callback: payment [{$payment->id}] already in state [{$payment->status}]");
+
                 return true;
             }
 
@@ -334,6 +384,7 @@ class PlatformLicensingService
                     $payment->status = 'failed';
                     $payment->provider_result_desc = 'Missing receipt or amount in callback';
                     $payment->save();
+
                     return true;
                 }
 
@@ -398,7 +449,7 @@ class PlatformLicensingService
             ->latest()
             ->first();
 
-        if (!$latestPayment) {
+        if (! $latestPayment) {
             return ['status' => 'no_payment', 'invoice_status' => $invoice->status];
         }
 
@@ -422,8 +473,8 @@ class PlatformLicensingService
         $tenant = $invoice->tenant;
         $license = $this->getOrInitLicense($tenant);
 
-        $mpesaReceipt = $data['mpesa_receipt_number'] ?? ('L' . strtoupper(Str::random(9)));
-        $transRef = $data['transaction_ref'] ?? ('LIC-' . strtoupper(Str::random(8)));
+        $mpesaReceipt = $data['mpesa_receipt_number'] ?? ('L'.strtoupper(Str::random(9)));
+        $transRef = $data['transaction_ref'] ?? ('LIC-'.strtoupper(Str::random(8)));
         $phone = $data['phone_number'] ?? $tenant->phone ?? '254700000000';
 
         // Atomic DB commit — no HTTP calls inside
@@ -510,6 +561,7 @@ class PlatformLicensingService
         $phone = $payingPhone ?? $tenant->phone;
         if (empty($phone)) {
             Log::channel('sms')->warning("[Platform Licensing] No phone available for payment confirmation SMS. Tenant=[{$tenant->name}]");
+
             return false;
         }
 
@@ -518,9 +570,10 @@ class PlatformLicensingService
 
         if (empty($resolvedApiKey)) {
             Log::channel('sms')->warning(
-                "[Platform Licensing] No TalkSasa API key found in config/env (TALKSASA_API_KEY). " .
+                '[Platform Licensing] No TalkSasa API key found in config/env (TALKSASA_API_KEY). '.
                 "Payment confirmation SMS skipped for tenant [{$tenant->name}]."
             );
+
             return false;
         }
 
@@ -542,7 +595,7 @@ class PlatformLicensingService
 
         try {
             $http = Http::withHeaders([
-                'Authorization' => 'Bearer ' . trim($resolvedApiKey),
+                'Authorization' => 'Bearer '.trim($resolvedApiKey),
                 'Content-Type' => 'application/json',
                 'Accept' => 'application/json',
             ])->timeout(10);
@@ -566,25 +619,27 @@ class PlatformLicensingService
 
             if ($isSuccess) {
                 Log::channel('sms')->info(
-                    "[Platform Licensing] Payment confirmation SMS sent to [{$normalizedPhone}] via platform TalkSasa key. " .
+                    "[Platform Licensing] Payment confirmation SMS sent to [{$normalizedPhone}] via platform TalkSasa key. ".
                     "Invoice=[{$invoice->invoice_number}]"
                 );
+
                 return true;
             }
 
             Log::channel('sms')->warning(
-                "[Platform Licensing] Payment confirmation SMS provider rejected for [{$normalizedPhone}]: " . json_encode($body)
+                "[Platform Licensing] Payment confirmation SMS provider rejected for [{$normalizedPhone}]: ".json_encode($body)
             );
+
             return false;
 
         } catch (\Throwable $e) {
             Log::channel('sms')->error(
-                "[Platform Licensing] Payment confirmation SMS exception for [{$normalizedPhone}]: " . $e->getMessage()
+                "[Platform Licensing] Payment confirmation SMS exception for [{$normalizedPhone}]: ".$e->getMessage()
             );
+
             return false;
         }
     }
-
 
     /**
      * Daily check for all tenants:

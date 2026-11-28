@@ -3,13 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\AiConversation;
-use App\Services\AI\AiMessageQuotaService;
+use App\Models\Tenant;
 use App\Services\AI\AIChatService;
-use Illuminate\Support\Facades\DB;
+use App\Services\AI\AiMessageQuotaService;
+use App\Services\AI\AiMeteredBillingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AIController extends Controller
 {
@@ -27,23 +28,181 @@ class AIController extends Controller
         ]);
     }
 
-    public function stream(Request $request, AIChatService $aiChatService, AiMessageQuotaService $quota): JsonResponse|StreamedResponse
+    public function billingStatus(Request $request, AiMeteredBillingService $billingService): JsonResponse
     {
+        $tenant = $this->resolveTenant($request);
+        if (!$tenant) {
+            return response()->json(['message' => 'No active tenant found.'], 404);
+        }
+
+        return response()->json($billingService->getBillingStatus($tenant));
+    }
+
+    public function updateTenantSettings(Request $request, AiMeteredBillingService $billingService): JsonResponse
+    {
+        $tenant = $this->resolveTenant($request);
+        if (!$tenant) {
+            return response()->json(['message' => 'No active tenant found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'ai_monthly_budget_ceiling_kes' => ['nullable', 'numeric', 'min:0', 'max:500000'],
+            'ai_pricing_multiplier' => ['nullable', 'numeric', 'min:0.1', 'max:10'],
+            'ai_free_tier_credits' => ['nullable', 'integer', 'min:0', 'max:1000'],
+            'ai_metered_billing_enabled' => ['nullable', 'boolean'],
+        ]);
+
+        $tenant->update(array_filter($validated, fn($val) => $val !== null));
+
+        return response()->json([
+            'success' => true,
+            'billing_status' => $billingService->getBillingStatus($tenant->fresh()),
+        ]);
+    }
+
+    public function chat(
+        Request $request,
+        AIChatService $aiChatService,
+        AiMeteredBillingService $billingService,
+        AiMessageQuotaService $quota
+    ): JsonResponse {
         $data = $request->validate([
             'message' => ['required', 'string', 'min:1', 'max:1000'],
             'conversation_id' => ['nullable', 'integer', 'exists:ai_conversations,id'],
         ]);
 
-        $messageText = trim($data['message']);
-        $conversation = $this->prepareConversation($request, $data, $messageText, $quota);
-        if ($conversation instanceof JsonResponse) {
-            return $conversation;
+        $user = $request->user();
+        $tenant = $this->resolveTenant($request);
+
+        if ($tenant && $tenant->ai_metered_billing_enabled) {
+            if (!$billingService->canPrompt($tenant)) {
+                $status = $billingService->getBillingStatus($tenant);
+
+                return response()->json([
+                    'message' => 'Monthly AI spending limit of KES ' . number_format($status['metered']['budget_ceiling_kes'], 2) . ' reached. Please contact your administrator to increase the budget.',
+                    'billing_status' => $status,
+                ], 429);
+            }
         }
 
-        return response()->stream(function () use ($conversation, $messageText, $aiChatService): void {
+        $conversation = $this->resolveConversation($user, $data['conversation_id'] ?? null);
+        if (!$conversation) {
+            return response()->json(['message' => 'Conversation not found.'], 404);
+        }
+
+        $messageText = trim($data['message']);
+
+        // Non-metered path: quota service owns user-message write + count enforcement
+        if (!$tenant || !$tenant->ai_metered_billing_enabled) {
+            if (!$quota->recordUserMessage($conversation, $messageText)) {
+                return response()->json([
+                    'message' => 'You have reached your monthly limit of ' . $quota->limit() . ' messages. Your limit resets next month.',
+                    'limit' => $quota->limit(),
+                    'resets_at' => $quota->resetAt(),
+                ], 429);
+            }
+        } else {
+            // Metered path: controller owns user-message write
+            $conversation->messages()->create([
+                'role' => 'user',
+                'content' => $messageText,
+                'created_at' => now(),
+            ]);
+        }
+
+        $replyData = $aiChatService->replyWithUsage($conversation, $messageText);
+
+        $usageData = ($tenant && $tenant->ai_metered_billing_enabled)
+            ? $billingService->recordUsage(
+                $tenant,
+                $replyData['prompt_tokens'],
+                $replyData['completion_tokens'],
+                $replyData['model']
+            )
+            : null;
+
+        $assistantMessage = $conversation->messages()->create([
+            'role' => 'assistant',
+            'content' => $replyData['content'],
+            'metadata' => [
+                'prompt_tokens' => $replyData['prompt_tokens'],
+                'completion_tokens' => $replyData['completion_tokens'],
+                'total_tokens' => $replyData['total_tokens'],
+                'model' => $replyData['model'],
+                'is_free_tier' => $usageData['is_free_tier'] ?? true,
+                'cost_kes' => $usageData['cost_kes'] ?? 0.0,
+            ],
+            'created_at' => now(),
+        ]);
+
+        if ($conversation->title === 'New chat') {
+            $conversation->title = Str::limit($messageText, 40, '...');
+            $conversation->save();
+        }
+
+        return response()->json([
+            'conversation_id' => $conversation->id,
+            'message' => $assistantMessage->content,
+            'role' => 'assistant',
+            'created_at' => $assistantMessage->created_at,
+            'billing_status' => ($tenant && $tenant->ai_metered_billing_enabled) ? $billingService->getBillingStatus($tenant) : null,
+        ]);
+    }
+
+    public function stream(
+        Request $request,
+        AIChatService $aiChatService,
+        AiMeteredBillingService $billingService,
+        AiMessageQuotaService $quota
+    ): JsonResponse|StreamedResponse {
+        $data = $request->validate([
+            'message' => ['required', 'string', 'min:1', 'max:1000'],
+            'conversation_id' => ['nullable', 'integer', 'exists:ai_conversations,id'],
+        ]);
+
+        $user = $request->user();
+        $tenant = $this->resolveTenant($request);
+
+        if ($tenant && $tenant->ai_metered_billing_enabled) {
+            if (!$billingService->canPrompt($tenant)) {
+                $status = $billingService->getBillingStatus($tenant);
+
+                return response()->json([
+                    'message' => 'Monthly AI spending limit of KES ' . number_format($status['metered']['budget_ceiling_kes'], 2) . ' reached. Please contact your administrator to increase the budget.',
+                    'billing_status' => $status,
+                ], 429);
+            }
+        }
+
+        $conversation = $this->resolveConversation($user, $data['conversation_id'] ?? null);
+        if (!$conversation) {
+            return response()->json(['message' => 'Conversation not found.'], 404);
+        }
+
+        $messageText = trim($data['message']);
+
+        // Non-metered path: quota service owns user-message write + count enforcement
+        if (!$tenant || !$tenant->ai_metered_billing_enabled) {
+            if (!$quota->recordUserMessage($conversation, $messageText)) {
+                return response()->json([
+                    'message' => 'You have reached your monthly limit of ' . $quota->limit() . ' messages. Your limit resets next month.',
+                    'limit' => $quota->limit(),
+                    'resets_at' => $quota->resetAt(),
+                ], 429);
+            }
+        } else {
+            // Metered path: controller owns user-message write
+            $conversation->messages()->create([
+                'role' => 'user',
+                'content' => $messageText,
+                'created_at' => now(),
+            ]);
+        }
+
+        return response()->stream(function () use ($conversation, $messageText, $aiChatService, $tenant, $billingService): void {
             $emit = static function (string $event, array $data): void {
-                echo 'event: '.$event."\n";
-                echo 'data: '.json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)."\n\n";
+                echo 'event: ' . $event . "\n";
+                echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n\n";
                 if (ob_get_level() > 0) {
                     ob_flush();
                 }
@@ -53,13 +212,32 @@ class AIController extends Controller
             $emit('start', ['conversation_id' => $conversation->id]);
 
             try {
-                $answer = $aiChatService->streamReply($conversation, $messageText, function (string $chunk) use ($emit): void {
+                $accumulatedText = '';
+                $answer = $aiChatService->streamReply($conversation, $messageText, function (string $chunk) use ($emit, &$accumulatedText): void {
+                    $accumulatedText .= $chunk;
                     $emit('token', ['text' => $chunk]);
                 });
 
+                $cleanContent = trim($answer ?: $accumulatedText);
+                $estimatedPromptTokens = (int) ceil(mb_strlen($messageText) / 4);
+                $estimatedCompletionTokens = (int) ceil(mb_strlen($cleanContent) / 4);
+                $model = config('services.gemini.model', 'gemini-3.5-flash-lite');
+
+                $usageData = ($tenant && $tenant->ai_metered_billing_enabled)
+                    ? $billingService->recordUsage($tenant, $estimatedPromptTokens, $estimatedCompletionTokens, $model)
+                    : null;
+
                 $assistantMessage = $conversation->messages()->create([
                     'role' => 'assistant',
-                    'content' => trim($answer),
+                    'content' => $cleanContent,
+                    'metadata' => [
+                        'prompt_tokens' => $estimatedPromptTokens,
+                        'completion_tokens' => $estimatedCompletionTokens,
+                        'total_tokens' => $estimatedPromptTokens + $estimatedCompletionTokens,
+                        'model' => $model,
+                        'is_free_tier' => $usageData['is_free_tier'] ?? true,
+                        'cost_kes' => $usageData['cost_kes'] ?? 0.0,
+                    ],
                     'created_at' => now(),
                 ]);
 
@@ -72,6 +250,7 @@ class AIController extends Controller
                     'conversation_id' => $conversation->id,
                     'message_id' => $assistantMessage->id,
                     'created_at' => $assistantMessage->created_at,
+                    'billing_status' => ($tenant && $tenant->ai_metered_billing_enabled) ? $billingService->getBillingStatus($tenant) : null,
                 ]);
             } catch (\Throwable $exception) {
                 report($exception);
@@ -84,82 +263,27 @@ class AIController extends Controller
         ]);
     }
 
-    public function chat(Request $request, AIChatService $aiChatService, AiMessageQuotaService $quota): JsonResponse
+    private function resolveTenant(Request $request): ?Tenant
     {
-        $data = $request->validate([
-            'message' => ['required', 'string', 'min:1', 'max:1000'],
-            'conversation_id' => ['nullable', 'integer', 'exists:ai_conversations,id'],
-        ]);
+        $tenantId = $request->user()?->tenant_id;
 
-        $messageText = trim($data['message']);
-        $conversation = $this->prepareConversation($request, $data, $messageText, $quota);
-        if ($conversation instanceof JsonResponse) {
-            return $conversation;
-        }
-
-        $reply = $aiChatService->reply($conversation, $messageText);
-
-        $assistantMessage = $conversation->messages()->create([
-            'role' => 'assistant',
-            'content' => $reply,
-            'created_at' => now(),
-        ]);
-
-        $conversation->title = $conversation->title === 'New chat'
-            ? Str::limit($messageText, 40, '...')
-            : $conversation->title;
-        $conversation->save();
-
-        return response()->json([
-            'conversation_id' => $conversation->id,
-            'message' => $assistantMessage->content,
-            'role' => 'assistant',
-            'created_at' => $assistantMessage->created_at,
-        ]);
+        return $tenantId ? Tenant::find($tenantId) : null;
     }
 
-    private function prepareConversation(
-        Request $request,
-        array $data,
-        string $message,
-        AiMessageQuotaService $quota,
-    ): AiConversation|JsonResponse {
-        return DB::transaction(function () use ($request, $data, $message, $quota): AiConversation|JsonResponse {
-            $user = $request->user();
-            $created = false;
+    private function resolveConversation($user, ?int $conversationId): ?AiConversation
+    {
+        if (!empty($conversationId)) {
+            return AiConversation::where('id', $conversationId)
+                ->where('user_id', $user->id)
+                ->first();
+        }
 
-            if (! empty($data['conversation_id'])) {
-                $conversation = AiConversation::where('id', $data['conversation_id'])
-                    ->where('user_id', $user->id)
-                    ->first();
-
-                if (! $conversation) {
-                    return response()->json(['message' => 'Conversation not found.'], 404);
-                }
-            } else {
-                $conversation = AiConversation::create([
-                    'tenant_id' => $user->tenant_id,
-                    'user_id' => $user->id,
-                    'title' => 'New chat',
-                    'provider' => 'gemini',
-                    'model' => config('services.gemini.model', 'gemini-2.5-flash'),
-                ]);
-                $created = true;
-            }
-
-            if (! $quota->recordUserMessage($conversation, $message)) {
-                if ($created) {
-                    $conversation->delete();
-                }
-
-                return response()->json([
-                    'message' => 'You have reached your monthly limit of '.$quota->limit().' messages. Your limit resets next month.',
-                    'limit' => $quota->limit(),
-                    'resets_at' => $quota->resetAt(),
-                ], 429);
-            }
-
-            return $conversation;
-        });
+        return AiConversation::create([
+            'tenant_id' => $user->tenant_id,
+            'user_id' => $user->id,
+            'title' => 'New chat',
+            'provider' => 'gemini',
+            'model' => config('services.gemini.model', 'gemini-3.5-flash-lite'),
+        ]);
     }
 }

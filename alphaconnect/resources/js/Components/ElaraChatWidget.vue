@@ -11,8 +11,20 @@ const suggestions = ref([]);
 const suggestionsVisible = ref(true);
 const isLoadingSuggestions = ref(false);
 const thread = ref(null);
+const billingStatus = ref(null);
 let suggestionTimer = null;
 let suggestionRequestId = 0;
+
+const fetchBillingStatus = async () => {
+    try {
+        if (typeof route === 'function') {
+            const data = await aiFetch(route('ai.billing.status'));
+            billingStatus.value = data;
+        }
+    } catch {
+        // Silent fallback
+    }
+};
 const messages = ref([
     {
         role: 'assistant',
@@ -185,6 +197,9 @@ const streamChat = async (message) => {
         } catch {
             payload = { message: raw };
         }
+        if (payload.billing_status) {
+            billingStatus.value = payload.billing_status;
+        }
         throw new Error(payload.message || `Request failed (${response.status})`);
     }
 
@@ -213,6 +228,10 @@ const streamChat = async (message) => {
             }
             messages.value[assistantIndex].content += payload.text || '';
             scrollThreadToBottom();
+        } else if (eventName === 'done') {
+            if (payload.billing_status) {
+                billingStatus.value = payload.billing_status;
+            }
         } else if (eventName === 'error') {
             throw new Error(payload.message || 'The assistant could not finish this response.');
         }
@@ -252,6 +271,13 @@ const resetChat = () => {
 
 onMounted(() => {
     restoreState();
+    fetchBillingStatus();
+});
+
+watch(open, (isOpen) => {
+    if (isOpen) {
+        fetchBillingStatus();
+    }
 });
 
 onBeforeUnmount(() => {
@@ -280,6 +306,39 @@ onBeforeUnmount(() => {
                     <button type="button" class="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-card)]" @click="open = false">
                         <X class="h-4 w-4" />
                     </button>
+                </div>
+            </div>
+
+            <!-- Billing & Usage Status Pill / Banner -->
+            <div v-if="billingStatus" class="border-b border-[var(--border-card)] bg-[var(--surface-card)]/80 px-4 py-2 text-[11px] leading-tight">
+                <!-- Free Tier Warning (80% reached: 16-20) -->
+                <div v-if="billingStatus.tier === 'free' && billingStatus.free_tier?.warning_80_percent" class="flex items-center gap-1.5 text-amber-500 font-medium">
+                    <span class="h-2 w-2 rounded-full bg-amber-500 animate-pulse"></span>
+                    <span>{{ billingStatus.free_tier.credits_remaining }} free queries remaining before metered billing begins.</span>
+                </div>
+
+                <!-- Free Tier Normal (1-15) -->
+                <div v-else-if="billingStatus.tier === 'free'" class="flex items-center gap-1.5 text-emerald-400">
+                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+                    <span>Free Plan • {{ billingStatus.free_tier?.credits_remaining }} questions left</span>
+                </div>
+
+                <!-- Metered Cap Exceeded -->
+                <div v-else-if="billingStatus.metered?.budget_exceeded" class="flex items-center gap-1.5 text-rose-400 font-medium">
+                    <span class="h-2 w-2 rounded-full bg-rose-500"></span>
+                    <span>Monthly AI budget limit reached (KES {{ Number(billingStatus.metered.budget_ceiling_kes).toFixed(2) }}).</span>
+                </div>
+
+                <!-- Metered 80% Warning -->
+                <div v-else-if="billingStatus.metered?.warning_80_percent" class="flex items-center gap-1.5 text-amber-400 font-medium">
+                    <span class="h-2 w-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span>Approaching monthly AI ceiling (KES {{ Number(billingStatus.metered.total_cost_kes).toFixed(2) }} / {{ Number(billingStatus.metered.budget_ceiling_kes).toFixed(2) }}).</span>
+                </div>
+
+                <!-- Metered Normal Active -->
+                <div v-else class="flex items-center gap-1.5 text-cyan-400">
+                    <span class="h-1.5 w-1.5 rounded-full bg-cyan-400"></span>
+                    <span>Metered usage active • KES {{ Number(billingStatus.metered?.total_cost_kes || 0).toFixed(2) }} accrued on cycle</span>
                 </div>
             </div>
 
@@ -352,14 +411,15 @@ onBeforeUnmount(() => {
                         v-model="input"
                         rows="1"
                         class="flex-1 resize-none rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-sm text-[var(--text-main)] outline-none placeholder:text-[var(--text-muted)]"
-                        placeholder="Ask ELARA..."
+                        :placeholder="billingStatus && !billingStatus.can_prompt ? 'Monthly AI budget limit reached...' : 'Ask ELARA...'"
+                        :disabled="billingStatus && !billingStatus.can_prompt"
                         @keydown.enter.exact.prevent="submit()"
                         @keydown.enter.shift.prevent="input += '\n'"
                     />
                     <button
                         type="button"
                         class="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--brand)] text-black disabled:cursor-not-allowed disabled:opacity-60"
-                        :disabled="isLoading || !input.trim()"
+                        :disabled="isLoading || !input.trim() || (billingStatus && !billingStatus.can_prompt)"
                         @click="submit()"
                     >
                         <Send class="h-4 w-4" />

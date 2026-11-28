@@ -9,6 +9,11 @@ class GeminiProvider
 {
     public function generate(string $prompt): string
     {
+        return $this->generateWithUsage($prompt)['text'];
+    }
+
+    public function generateWithUsage(string $prompt): array
+    {
         $apiKey = config('services.gemini.api_key');
         $preferredModel = config('services.gemini.model', 'gemini-3.5-flash-lite');
         $fallbackModels = config('services.gemini.fallback_models', [
@@ -18,7 +23,15 @@ class GeminiProvider
         ]);
 
         if (blank($apiKey)) {
-            return 'I’m running in local fallback mode. ALPHACONNECT is an ISP billing and hotspot management app with PPPoE, RouterOS, billing, payments, and support workflows. Ask me about a specific dashboard area or feature and I’ll narrow it down.';
+            $fallback = 'I’m running in local fallback mode. ALPHACONNECT is an ISP billing and hotspot management app with PPPoE, RouterOS, billing, payments, and support workflows. Ask me about a specific dashboard area or feature and I’ll narrow it down.';
+
+            return [
+                'text' => $fallback,
+                'prompt_tokens' => (int) ceil(mb_strlen($prompt) / 4),
+                'completion_tokens' => (int) ceil(mb_strlen($fallback) / 4),
+                'total_tokens' => (int) ceil((mb_strlen($prompt) + mb_strlen($fallback)) / 4),
+                'model' => 'local-fallback',
+            ];
         }
 
         $models = array_values(array_filter(array_unique(array_merge([$preferredModel], (array) $fallbackModels))));
@@ -41,7 +54,17 @@ class GeminiProvider
                     $text = collect($parts)->pluck('text')->filter()->implode("\n");
 
                     if (! empty(trim($text))) {
-                        return trim($text);
+                        $promptTokens = (int) data_get($data, 'usageMetadata.promptTokenCount', ceil(mb_strlen($prompt) / 4));
+                        $completionTokens = (int) data_get($data, 'usageMetadata.candidatesTokenCount', ceil(mb_strlen($text) / 4));
+                        $totalTokens = (int) data_get($data, 'usageMetadata.totalTokenCount', $promptTokens + $completionTokens);
+
+                        return [
+                            'text' => trim($text),
+                            'prompt_tokens' => $promptTokens,
+                            'completion_tokens' => $completionTokens,
+                            'total_tokens' => $totalTokens,
+                            'model' => $model,
+                        ];
                     }
                 } else {
                     Log::warning('Gemini API call returned non-200 status', [
@@ -60,7 +83,15 @@ class GeminiProvider
             }
         }
 
-        return 'The AI service is temporarily unavailable. Please try again in a moment.';
+        $fallbackMsg = 'The AI service is temporarily unavailable. Please try again in a moment.';
+
+        return [
+            'text' => $fallbackMsg,
+            'prompt_tokens' => (int) ceil(mb_strlen($prompt) / 4),
+            'completion_tokens' => (int) ceil(mb_strlen($fallbackMsg) / 4),
+            'total_tokens' => (int) ceil((mb_strlen($prompt) + mb_strlen($fallbackMsg)) / 4),
+            'model' => $preferredModel,
+        ];
     }
 
     public function stream(string $prompt, callable $onChunk): string
@@ -99,6 +130,7 @@ class GeminiProvider
                         'model' => $model,
                         'status' => $response->status(),
                     ]);
+
                     continue;
                 }
 

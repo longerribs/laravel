@@ -23,6 +23,7 @@ class PlatformInvoice extends Model
         'fx_provider',
         'fx_timestamp',
         'total_amount_kes',
+        'ai_metered_amount_kes',
         'status',
         'sms_notified_at',
         'paid_at',
@@ -38,6 +39,7 @@ class PlatformInvoice extends Model
         'exchange_rate' => 'decimal:4',
         'fx_timestamp' => 'datetime',
         'total_amount_kes' => 'decimal:2',
+        'ai_metered_amount_kes' => 'decimal:2',
         'sms_notified_at' => 'datetime',
         'paid_at' => 'datetime',
     ];
@@ -55,5 +57,10 @@ class PlatformInvoice extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(PlatformLicensePayment::class);
+    }
+
+    public function aiTenantMonthlyUsage(): HasMany
+    {
+        return $this->hasMany(AiTenantMonthlyUsage::class);
     }
 }

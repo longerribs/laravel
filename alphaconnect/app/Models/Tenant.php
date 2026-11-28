@@ -21,6 +21,17 @@ class Tenant extends Model
         'status',
         'timezone',
         'currency',
+        'ai_monthly_budget_ceiling_kes',
+        'ai_pricing_multiplier',
+        'ai_free_tier_credits',
+        'ai_metered_billing_enabled',
+    ];
+
+    protected $casts = [
+        'ai_monthly_budget_ceiling_kes' => 'decimal:2',
+        'ai_pricing_multiplier' => 'decimal:4',
+        'ai_free_tier_credits' => 'integer',
+        'ai_metered_billing_enabled' => 'boolean',
     ];
 
     public function customers(): HasMany
@@ -110,5 +121,10 @@ class Tenant extends Model
     public function platformLicensePayments(): HasMany
     {
         return $this->hasMany(PlatformLicensePayment::class);
+    }
+
+    public function aiTenantMonthlyUsage(): HasMany
+    {
+        return $this->hasMany(AiTenantMonthlyUsage::class);
     }
 }
