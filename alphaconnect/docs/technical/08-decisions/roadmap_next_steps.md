@@ -464,6 +464,32 @@ Remaining tasks:
 
 **Code anchors:** [HotspotExpirySmsService.php](../../../app/Services/Hotspot/HotspotExpirySmsService.php), [PaymentCallbackProcessor.php](../../../app/Services/Payments/PaymentCallbackProcessor.php), [PppoeLifecycleTick.php](../../../app/Console/Commands/PppoeLifecycleTick.php), [SmsSendService.php](../../../app/Modules/Outreach/Services/SmsSendService.php), [ProcessSmsDlrJob.php](../../../app/Jobs/ProcessSmsDlrJob.php).
 
+### 10.1 SMS retry and failure policy — important gaps (2026-11-30)
+
+**Status: Gaps confirmed. Review decision: Implement.** Retries currently work only while a request remains `pending`: `SmsSendService::processSmsRequest()` logs each attempt to `sms_attempts`, keeps retryable failures pending, and marks the request `failed` after 3 attempts or on a 4xx/missing-credential error. The inline fast-path call is attempt 1, so the 3-attempt budget is normally exhausted within roughly 4 minutes of cron retries. The gaps below are about duplicate prevention, retry timing, and terminal-failure handling rather than the basic retry loop.
+
+| # | Gap | Evidence | Impact | Recommended action | Priority |
+|---|---|---|---|---|---|
+| 1 | Overlapping cron runs can double-send | `processPendingSmsRequests()` has no row claim/lock; `Schedule::command('sms:process-pending ...')` has no `withoutOverlapping()` | The same `pending` row can be picked by two runs and sent twice, especially when 30s provider timeouts make a run exceed the 2-minute interval | Add `withoutOverlapping()` to the schedule and claim rows atomically (status transition or `lockForUpdate`/`SELECT ... FOR UPDATE SKIP LOCKED`) | High |
+| 2 | No backoff or `next_attempt_at` | `processPendingSmsRequests()` selects oldest `pending` rows with no time gate | A transient provider outage longer than ~4 minutes permanently fails the message | Add `next_attempt_at` with exponential backoff and a configurable maximum attempt count | High |
+| 3 | Ambiguous 2xx responses are retried | `processSmsRequest()` treats a successful HTTP response with an unrecognized JSON shape as rejection | Provider may have accepted the SMS, but it stays `pending` and is sent again — duplicate recipient messages and possible double provider charges | Require an idempotency/reference key; reconcile ambiguous responses before retrying, or mark them for manual review | High |
+| 4 | DLR failure is terminal and unrefunded | `ProcessSmsDlrJob` sets `status = failed` on a failed DLR but does not call the refund path and does not retry | Accepted-then-failed messages leave reserved units debited with no recovery path | Define policy: refund on terminal DLR failure and/or alert the tenant; keep the provider HTTP response as the acceptance gate | Medium |
+| 5 | No failure alerting or dead-letter workflow | Only `Log::error`/`Log::warning` and the `sms_requests.status` column record terminal failures | Operators discover failed messages late, and there is no audited manual retry | Add failure metrics/alerting and an operator-visible retry or dead-letter path | Medium |
+| 6 | `SendSmsJob` retry settings are dead code | `SendSmsJob` declares `$tries = 3` and `$backoff = 5`, but nothing dispatches it; cron is the only retry path | Misleading operational assumptions about queue-based retries | Remove the unused job or wire it into the send path and document the single retry authority | Low |
+| 7 | Pending query does not filter by attempt count | `processPendingSmsRequests()` filters only on `status = 'pending'` | A legacy/inconsistent row with 3+ attempts receives one extra send before failing | Filter `attempts < max_attempts` or reconcile inconsistent rows | Low |
+| 8 | `sendSingle()` reports success while still pending | It returns `success = true` when `status` is `pending` ("submitted for processing") | Callers and UI may claim delivery before provider acceptance | Return a distinct `queued`/`pending` result and reserve `success` for `accepted`/`completed` | Low |
+
+**Implementation notes**
+
+1. Make the retry policy configurable (`SMS_MAX_ATTEMPTS`, backoff base/cap) instead of hardcoding `>= 3` in `SmsSendService`.
+2. Keep wallet integrity unchanged: reserve once at creation, debit once on acceptance, refund once on terminal failure. The DLR path must not double-refund.
+3. Treat the provider HTTP response as the acceptance gate (as documented in Item 10) and DLR as delivery telemetry; a DLR failure should not silently re-send.
+4. Add regression tests for concurrent workers, backoff timing, ambiguous 2xx responses, attempt-cap enforcement, and DLR failure refund/alert behavior.
+
+**Acceptance checks:** Two concurrent `sms:process-pending` runs never send the same request twice; a retryable failure waits for its backoff window; a request is permanently failed only after the configured attempt cap; an ambiguous provider response does not produce a duplicate SMS; a failed DLR applies the documented refund/alert policy; wallet totals reconcile across reserve, debit, and refund paths.
+
+**Code anchors:** [SmsSendService.php](../../../app/Modules/Outreach/Services/SmsSendService.php), [ProcessPendingSms.php](../../../app/Console/Commands/ProcessPendingSms.php), [SendSmsJob.php](../../../app/Jobs/SendSmsJob.php), [ProcessSmsDlrJob.php](../../../app/Jobs/ProcessSmsDlrJob.php), [console.php](../../../routes/console.php), [console-commands.md](../06-operations/console-commands.md).
+
 ### 11. Add auditable router bundle deployment and managed walled gardens
 **Status: Partial. Review decision: Modify Recommendation.**  
 Site-specific servlet generation and ZIP download are available; automated router transport (uploading via FTP/SFTP/API) and deployment verification were not found. Managed walled-garden configuration is a separate router-provisioning feature, not a prerequisite for bundle transport.

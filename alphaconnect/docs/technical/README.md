@@ -38,6 +38,7 @@ Audience: developers and system administrators. These pages describe implementat
 
 ## Operations and Reviews
 
+- [Console command reference](06-operations/console-commands.md)
 - [Learning and local setup notes](06-operations/learning_pathway.md)
 - [Hotspot bundle deployment](06-operations/Deploy%20Hotspot%20Bundle.md)
 - [Implementation reviews](06-operations/reviews/README.md)

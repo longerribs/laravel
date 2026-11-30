@@ -1,0 +1,93 @@
+# Understand Your Workspace and Trial
+
+Your ALPHACONNECT workspace is the private control panel for one ISP business. It keeps your subscribers, packages, routers, hotspot portals, payments, tickets, SMS records, and reports together.
+
+## What Belongs to a Workspace
+
+Each workspace has its own:
+
+- owner account and sign-in email;
+- workspace web address;
+- subscribers and account numbers;
+- internet packages and prices;
+- routers, hotspot sites, and portal themes;
+- vouchers and active sessions;
+- subscriber payments, platform invoices, and expenses;
+- support tickets and technicians;
+- SMS wallet, messages, and sender settings;
+- reports and saved targets.
+
+Data in one workspace is not shared with another ISP’s workspace. A subscriber account in one workspace cannot be used to sign in to another workspace.
+
+## Your 14-Day Trial
+
+New workspaces start with a **14-day full-feature trial**. The trial begins when the workspace is created. It does not wait until you add your first subscriber.
+
+During the trial you can explore the product and prepare your setup. The trial includes:
+
+- access to the main workspace features;
+- a starter hotspot theme and preview portal;
+- 10 one-time SMS welcome units;
+- 20 free ELARA AI welcome credits.
+
+The welcome SMS units and AI credits are limited starter allowances. They are not refilled automatically at the start of each month.
+
+## Find the Trial Status
+
+Open **Platform Billing** under **Billing & Finance**. The page shows one of these states:
+
+- **Trial ends in X days** while the trial is active;
+- **Licence active** after a paid licence is active;
+- **Licence expired** when the licence period has ended.
+
+The same page shows the next invoice, the service period, the amount due, and the payment options available to your workspace.
+
+## Platform Billing Is Not Subscriber Billing
+
+ALPHACONNECT has two different billing areas. Keep them separate:
+
+| Area | What it covers |
+|---|---|
+| **Platform Billing** and **Platform Invoices** | What your ISP pays for the ALPHACONNECT platform licence. |
+| **Subscriber Payments** | What your customers pay for internet service. This area reports payments collected through the subscriber flow. |
+
+Paying a platform invoice does not renew a subscriber’s internet package. Renewing a subscriber does not pay your ALPHACONNECT licence.
+
+## What Happens When the Trial Ends
+
+Before the trial ends, review the **Platform Billing** page and any pending invoice. If the licence is not renewed, the workspace may be limited or access may be blocked until payment is completed.
+
+To renew:
+
+1. Open **Platform Billing**.
+2. Review the pending invoice and service period.
+3. Select **Pay and renew licence**.
+4. Choose the available payment method and enter the required phone number.
+5. Approve the payment prompt on your phone.
+6. Wait for the confirmation on screen before closing the page.
+
+A receipt can be viewed or printed from the billing page. Older invoices are available under **Platform Invoices**.
+
+If a payment is deducted but the licence does not update, wait a few minutes and refresh before trying again. Do not pay the same invoice twice. If it still does not update, contact support with the invoice number, payment phone number, and approximate payment time.
+
+## Use the Trial Well
+
+A practical trial checklist:
+
+1. Add the packages you really plan to sell.
+2. Register a test router or use simulation mode if your workspace offers it.
+3. Create a test subscriber or voucher.
+4. Open the hotspot portal preview and check branding and support details.
+5. Send one test SMS after reviewing the SMS wallet.
+6. Open **Insights** and **Retention & Growth** to see how reports behave with your data.
+7. Try a support ticket from creation to resolution.
+8. Confirm who will pay for the platform licence and when.
+
+Avoid entering real customer payment details until your payment setup has been tested and approved by the person responsible for your business accounts.
+
+## Related Guides
+
+- [Create Your ISP Workspace](creating-your-isp-workspace.md)
+- [Billing, Payments, and Expenses](billing-payments-and-expenses.md)
+- [Getting Started with ALPHACONNECT](getting-started.md)
+- [Troubleshoot Onboarding](onboarding-troubleshooting.md)
