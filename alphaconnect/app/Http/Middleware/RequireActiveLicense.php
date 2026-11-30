@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Tenant;
 use App\Services\Licensing\PlatformLicensingService;
+use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,13 +19,18 @@ class RequireActiveLicense
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // Identify the current tenant
-        $tenantId = $request->user()?->tenant_id;
-        if (! $tenantId) {
-            abort(403, 'An active tenant membership is required.');
-        }
+        // Identify the current tenant from TenantContext first, falling back to user session
+        $context = app(TenantContext::class);
+        $tenant = $context->hasTenant() ? $context->get() : null;
 
-        $tenant = Tenant::query()->find($tenantId);
+        if (! $tenant) {
+            $tenantId = $request->user()?->tenant_id;
+            if (! $tenantId) {
+                abort(403, 'An active tenant membership is required.');
+            }
+
+            $tenant = Tenant::query()->find($tenantId);
+        }
 
         if (! $tenant) {
             abort(403, 'The selected tenant is unavailable.');

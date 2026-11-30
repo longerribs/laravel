@@ -65,10 +65,14 @@ class TenantWelcomeSmsService
             return false;
         }
 
+        $primaryDomain = $tenant->primaryDomain()->value('domain');
+        $portalNotice = $primaryDomain ? " Portal: https://{$primaryDomain}" : '';
+
         $message = sprintf(
-            'Welcome to ALPHACONNECT, %s. Your %s ISP workspace is ready. Your 14-day evaluation license, 10 SMS units, and 20 free ELARA AI credits are active.',
+            'Welcome to ALPHACONNECT, %s. Your %s ISP workspace is ready.%s Your 14-day evaluation license, 10 SMS units, and 20 free ELARA AI credits are active.',
             $this->sanitizeName($ownerName),
             $tenant->name,
+            $portalNotice,
         );
 
         $result = $this->sms->sendSingle(

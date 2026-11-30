@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Middleware\EnsureTenantUser;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireActiveLicense;
+use App\Http\Middleware\ResolveTenant;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -30,6 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'license.active' => RequireActiveLicense::class,
+            'tenant.resolve' => ResolveTenant::class,
+            'tenant.user' => EnsureTenantUser::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [

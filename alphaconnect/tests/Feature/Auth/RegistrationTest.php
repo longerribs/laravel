@@ -71,6 +71,11 @@ class RegistrationTest extends TestCase
             'tenant_id' => $tenant->id,
             'status' => 'ready',
         ]);
+        $this->assertDatabaseHas('domains', [
+            'tenant_id' => $tenant->id,
+            'domain' => 'fresh-isp.alphaconnect.co.ke',
+            'is_primary' => true,
+        ]);
         $this->assertDatabaseHas('ai_tenant_monthly_usage', [
             'tenant_id' => $tenant->id,
             'month_key' => now()->format('Y-m'),
@@ -328,10 +333,13 @@ class RegistrationTest extends TestCase
             'stages' => [
                 '*' => ['key', 'title', 'desc', 'status'],
             ],
+            'primary_domain',
+            'portal_url',
             'is_ready',
         ]);
         $response->assertJson([
             'status' => 'ready',
+            'primary_domain' => 'status-check-isp.alphaconnect.co.ke',
             'is_ready' => true,
         ]);
     }
@@ -353,6 +361,93 @@ class RegistrationTest extends TestCase
         $response->assertJson([
             'success' => true,
             'status' => 'ready',
+            'primary_domain' => 'retry-json-isp.alphaconnect.co.ke',
         ]);
+    }
+
+    public function test_reserved_business_name_does_not_claim_reserved_subdomain(): void
+    {
+        $this->post('/register', [
+            'business_name' => 'Admin',
+            'name' => 'Admin Owner',
+            'email' => 'reserved@example.com',
+            'phone' => '+254700777888',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+        ])->assertRedirect(route('dashboard', absolute: false));
+
+        $tenant = Tenant::where('email', 'reserved@example.com')->firstOrFail();
+
+        $this->assertNotSame('admin', $tenant->slug);
+        $this->assertStringStartsWith('admin-', $tenant->slug);
+        $this->assertDatabaseHas('domains', [
+            'tenant_id' => $tenant->id,
+            'domain' => $tenant->slug.'.alphaconnect.co.ke',
+            'is_primary' => true,
+        ]);
+    }
+
+    public function test_newly_registered_tenant_can_access_subdomain_dashboard_and_onboarding_endpoints(): void
+    {
+        $this->post('/register', [
+            'business_name' => 'Subdomain Fiber',
+            'name' => 'Subdomain Owner',
+            'email' => 'subdomain@example.com',
+            'phone' => '+254700112233',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+        ])->assertRedirect(route('dashboard', absolute: false));
+
+        $this->get('http://subdomain-fiber.alphaconnect.co.ke/dashboard')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Dashboard')
+                ->where('auth.tenant.primary_domain', 'subdomain-fiber.alphaconnect.co.ke')
+            );
+
+        $this->getJson('http://subdomain-fiber.alphaconnect.co.ke/onboarding/status')
+            ->assertOk()
+            ->assertJson([
+                'status' => 'ready',
+                'primary_domain' => 'subdomain-fiber.alphaconnect.co.ke',
+                'is_ready' => true,
+            ]);
+
+        $this->postJson('http://subdomain-fiber.alphaconnect.co.ke/onboarding/provisioning/retry')
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'status' => 'ready',
+            ]);
+    }
+
+    public function test_registration_redirects_to_tenant_subdomain_when_subdomain_routing_is_enabled(): void
+    {
+        config(['app.subdomain_routing' => true]);
+
+        $response = $this->post('/register', [
+            'business_name' => 'Cloud Net',
+            'name' => 'Cloud Owner',
+            'email' => 'cloud@example.com',
+            'phone' => '+254700445566',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+        ]);
+
+        $response->assertRedirect('http://cloud-net.alphaconnect.co.ke/dashboard');
+
+        auth()->logout();
+
+        $inertiaResponse = $this->withHeaders(['X-Inertia' => 'true'])->post('/register', [
+            'business_name' => 'Inertia Net',
+            'name' => 'Inertia Owner',
+            'email' => 'inertia@example.com',
+            'phone' => '+254700445577',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+        ]);
+
+        $inertiaResponse->assertStatus(409);
+        $inertiaResponse->assertHeader('X-Inertia-Location', 'http://inertia-net.alphaconnect.co.ke/dashboard');
     }
 }

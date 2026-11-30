@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\SmsWallet;
 use App\Models\Tenant;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -31,34 +32,52 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
-        $user = $request->user();
-        $smsBalance = 0.0;
-        $tenant = null;
-        if ($user) {
-            $tenantId = (int) (! empty($user->tenant_id) ? $user->tenant_id : (Tenant::value('id') ?? 1));
-            $smsBalance = (float) (SmsWallet::where('tenant_id', $tenantId)->value('balance_units') ?? 0.0);
-            $tenant = Tenant::find($tenantId);
-        }
+        $resolveTenant = function () use ($request): ?Tenant {
+            $context = app(TenantContext::class);
+            if ($context->hasTenant()) {
+                return $context->get();
+            }
+
+            $user = $request->user();
+            if ($user) {
+                $tenantId = $user->tenant_id;
+
+                return $tenantId ? Tenant::find($tenantId) : null;
+            }
+
+            return null;
+        };
 
         return [
             ...parent::share($request),
-            'auth' => [
-                'user' => $user,
-                'tenant' => $tenant ? [
-                    'id' => $tenant->id,
-                    'name' => $tenant->name,
-                    'slug' => $tenant->slug,
-                    'status' => $tenant->status,
-                ] : null,
-            ],
-            'tenantName' => $tenant?->name ?? '',
+            'auth' => function () use ($request, $resolveTenant): array {
+                $tenant = $resolveTenant();
+
+                return [
+                    'user' => $request->user(),
+                    'tenant' => $tenant ? [
+                        'id' => $tenant->id,
+                        'name' => $tenant->name,
+                        'slug' => $tenant->slug,
+                        'status' => $tenant->status,
+                        'primary_domain' => $tenant->primaryDomain()->value('domain'),
+                    ] : null,
+                ];
+            },
+            'tenantName' => fn () => $resolveTenant()?->name ?? '',
             'flash' => [
                 'error' => fn () => $request->session()->get('error'),
                 'warning' => fn () => $request->session()->get('warning'),
                 'success' => fn () => $request->session()->get('success'),
                 'license_blocked' => fn () => $request->session()->get('license_blocked'),
             ],
-            'smsBalance' => $smsBalance,
+            'smsBalance' => function () use ($resolveTenant): float {
+                $tenant = $resolveTenant();
+
+                return $tenant
+                    ? (float) (SmsWallet::where('tenant_id', $tenant->id)->value('balance_units') ?? 0.0)
+                    : 0.0;
+            },
         ];
     }
 }

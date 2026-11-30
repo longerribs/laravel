@@ -123,4 +123,13 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'trusted_hosts' => [
+        'alphaconnect.co.ke',
+        '*.alphaconnect.co.ke',
+    ],
+
+    'tenant_base_domain' => env('TENANT_BASE_DOMAIN', 'alphaconnect.co.ke'),
+
+    'subdomain_routing' => (bool) env('TENANT_SUBDOMAIN_ROUTING', false),
+
 ];

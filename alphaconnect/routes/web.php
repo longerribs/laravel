@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ActiveSessionsController;
 use App\Http\Controllers\AnalyticsController;
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\Hotspot\ConnectController;
 use App\Http\Controllers\Hotspot\PaymentController;
@@ -40,6 +41,33 @@ use App\Modules\Support\Controllers\SupportTicketController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('dashboard'));
+
+// ─── Tenant Subdomain Routes (ISP portals) ────────────────────────────
+Route::domain('{subdomain}.'.config('app.tenant_base_domain', 'alphaconnect.co.ke'))
+    ->middleware(['web', 'tenant.resolve'])
+    ->group(function () {
+        Route::get('/login', [AuthenticatedSessionController::class, 'create'])
+            ->name('tenant.login');
+        Route::post('/login', [AuthenticatedSessionController::class, 'store'])
+            ->name('tenant.login.store');
+        Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
+            ->name('tenant.logout');
+
+        Route::middleware(['auth', 'tenant.user', 'verified'])
+            ->group(function () {
+                Route::get('/onboarding/status', [TenantOnboardingController::class, 'status'])
+                    ->name('tenant.subdomain.onboarding.status');
+                Route::post('/onboarding/provisioning/retry', [TenantOnboardingController::class, 'retry'])
+                    ->middleware('throttle:3,1')
+                    ->name('tenant.subdomain.onboarding.retry');
+            });
+
+        Route::middleware(['auth', 'tenant.user', 'verified', 'license.active'])
+            ->group(function () {
+                Route::get('/dashboard', [BillingController::class, 'dashboard'])
+                    ->name('tenant.dashboard');
+            });
+    });
 
 // Public RouterOS .rsc provisioning script download
 Route::get('/routers/provision/{token}/{filename}', [RouterProvisioningController::class, 'download'])->name('routers.provision.download');

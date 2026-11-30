@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenants;
 
+use App\Models\Domain;
 use App\Models\Tenant;
 use App\Models\TenantOnboarding;
 use App\Models\TenantUser;
@@ -24,11 +25,32 @@ class TenantRegistrationService
 
     private const STALE_AFTER_MINUTES = 10;
 
+    private const RESERVED_SUBDOMAINS = [
+        'www',
+        'admin',
+        'api',
+        'app',
+        'mail',
+        'smtp',
+        'portal',
+        'billing',
+        'support',
+        'status',
+        'docs',
+        'cdn',
+        'static',
+        'assets',
+        'localhost',
+        'ns1',
+        'ns2',
+    ];
+
     public function __construct(
         private readonly PlatformLicensingService $licensingService,
         private readonly TenantStarterWorkspaceSeeder $workspaceSeeder,
         private readonly OutreachSmsSeeder $smsSeeder,
         private readonly AiMeteredBillingService $aiBillingService,
+        private readonly TenantResolver $tenantResolver,
     ) {}
 
     public function register(array $data): array
@@ -123,6 +145,7 @@ class TenantRegistrationService
         }
 
         $stages = [
+            'domain' => fn () => $this->ensurePrimaryDomain($tenant),
             'workspace' => fn () => $this->workspaceSeeder->run($tenant->id),
             'sms' => fn () => $this->smsSeeder->run($tenant->id),
             'license' => fn () => $this->licensingService->getOrInitLicense($tenant),
@@ -175,7 +198,7 @@ class TenantRegistrationService
 
     private function nextStage(array $completedSteps): string
     {
-        foreach (['workspace', 'sms', 'license', 'ai'] as $stage) {
+        foreach (['domain', 'workspace', 'sms', 'license', 'ai'] as $stage) {
             if (! in_array($stage, $completedSteps, true)) {
                 return $stage;
             }
@@ -187,6 +210,7 @@ class TenantRegistrationService
     private function failureMessage(string $stage): string
     {
         return match ($stage) {
+            'domain' => 'Subdomain routing setup could not finish. Please retry setup.',
             'workspace' => 'Workspace setup could not finish. Please retry setup.',
             'sms' => 'SMS setup could not finish. Please retry setup.',
             'license' => 'Trial setup could not finish. Please retry setup.',
@@ -197,33 +221,54 @@ class TenantRegistrationService
 
     private function createTenant(array $data): Tenant
     {
+        $baseDomain = $this->baseDomain();
         $baseSlug = Str::slug($data['business_name']);
         $baseSlug = $baseSlug !== '' ? mb_substr($baseSlug, 0, 80) : 'isp';
+        $isReserved = in_array($baseSlug, self::RESERVED_SUBDOMAINS, true);
 
         for ($attempt = 0; $attempt < 5; $attempt++) {
-            $slug = $attempt === 0
+            $slug = ($attempt === 0 && ! $isReserved)
                 ? $baseSlug
-                : mb_substr($baseSlug, 0, 80).'-'.Str::lower(Str::random(6));
+                : mb_substr($baseSlug, 0, 73).'-'.Str::lower(Str::random(6));
 
-            if (Tenant::query()->where('slug', $slug)->exists()) {
+            $domainName = "{$slug}.{$baseDomain}";
+
+            if (
+                Tenant::query()->where('slug', $slug)->exists()
+                || Domain::query()->where('domain', $domainName)->exists()
+            ) {
                 continue;
             }
 
             try {
-                return DB::transaction(fn () => Tenant::create([
-                    'uuid' => (string) Str::uuid(),
-                    'name' => $data['business_name'],
-                    'slug' => $slug,
-                    'email' => $data['email'],
-                    'phone' => $data['phone'],
-                    'status' => 'trial',
-                    'timezone' => 'Africa/Nairobi',
-                    'currency' => 'KES',
-                    'ai_monthly_budget_ceiling_kes' => 2000.00,
-                    'ai_pricing_multiplier' => 1.0000,
-                    'ai_free_tier_credits' => 20,
-                    'ai_metered_billing_enabled' => true,
-                ]));
+                $tenant = DB::transaction(function () use ($data, $slug, $domainName): Tenant {
+                    $tenant = Tenant::create([
+                        'uuid' => (string) Str::uuid(),
+                        'name' => $data['business_name'],
+                        'slug' => $slug,
+                        'email' => $data['email'],
+                        'phone' => $data['phone'],
+                        'status' => 'trial',
+                        'timezone' => 'Africa/Nairobi',
+                        'currency' => 'KES',
+                        'ai_monthly_budget_ceiling_kes' => 2000.00,
+                        'ai_pricing_multiplier' => 1.0000,
+                        'ai_free_tier_credits' => 20,
+                        'ai_metered_billing_enabled' => true,
+                    ]);
+
+                    Domain::create([
+                        'tenant_id' => $tenant->id,
+                        'domain' => $domainName,
+                        'is_primary' => true,
+                    ]);
+
+                    return $tenant;
+                });
+
+                $this->tenantResolver->flushDomainCache($domainName);
+
+                return $tenant;
             } catch (QueryException $exception) {
                 if (! $this->isUniqueConstraintViolation($exception)) {
                     throw $exception;
@@ -234,6 +279,30 @@ class TenantRegistrationService
         throw ValidationException::withMessages([
             'business_name' => 'We could not create an account with that business name. Please try again.',
         ]);
+    }
+
+    private function ensurePrimaryDomain(Tenant $tenant): void
+    {
+        $domainName = "{$tenant->slug}.{$this->baseDomain()}";
+
+        $domain = Domain::query()->firstOrCreate(
+            ['domain' => $domainName],
+            [
+                'tenant_id' => $tenant->id,
+                'is_primary' => true,
+            ],
+        );
+
+        if ((int) $domain->tenant_id !== (int) $tenant->id) {
+            throw new \RuntimeException('Primary domain is already assigned to another tenant.');
+        }
+
+        $this->tenantResolver->flushDomainCache($domainName);
+    }
+
+    private function baseDomain(): string
+    {
+        return strtolower(trim((string) config('app.tenant_base_domain', 'alphaconnect.co.ke')));
     }
 
     private function isUniqueConstraintViolation(QueryException $exception): bool

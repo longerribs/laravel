@@ -34,6 +34,7 @@ const dismiss = () => {
 
 const form = useForm({});
 const stageLabels = {
+    domain: 'Subdomain and tenant routing',
     workspace: 'Workspace and preview portal',
     sms: 'SMS wallet and settings',
     license: 'Evaluation license',

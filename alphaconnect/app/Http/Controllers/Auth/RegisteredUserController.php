@@ -7,10 +7,10 @@ use App\Http\Requests\Auth\RegisterTenantRequest;
 use App\Services\Tenants\TenantRegistrationService;
 use App\Services\Tenants\TenantWelcomeSmsService;
 use Illuminate\Auth\Events\Registered;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class RegisteredUserController extends Controller
 {
@@ -21,6 +21,7 @@ class RegisteredUserController extends Controller
     {
         return Inertia::render('Auth/Register', [
             'registrationRoute' => request()->routeIs('onboarding.register') ? 'onboarding.register' : 'register',
+            'tenantBaseDomain' => (string) config('app.tenant_base_domain', 'alphaconnect.co.ke'),
         ]);
     }
 
@@ -29,8 +30,11 @@ class RegisteredUserController extends Controller
      *
      * @throws ValidationException
      */
-    public function store(RegisterTenantRequest $request, TenantRegistrationService $registration): RedirectResponse
-    {
+    public function store(
+        RegisterTenantRequest $request,
+        TenantRegistrationService $registration,
+        TenantWelcomeSmsService $welcomeSms,
+    ): HttpResponse {
         [$user, $tenant] = $registration->register($request->safe()->only([
             'business_name',
             'name',
@@ -46,7 +50,12 @@ class RegisteredUserController extends Controller
         $request->session()->put('active_tenant_id', $tenant->id);
 
         if ($tenant->onboarding?->status === 'ready') {
-            app(TenantWelcomeSmsService::class)->sendOnce($tenant, $user->name);
+            $welcomeSms->sendOnce($tenant, $user->name);
+        }
+
+        $primaryDomain = $tenant->primaryDomain()->value('domain');
+        if (config('app.subdomain_routing') && $primaryDomain) {
+            return Inertia::location($request->getScheme().'://'.$primaryDomain.'/dashboard');
         }
 
         return redirect(route('dashboard', absolute: false));

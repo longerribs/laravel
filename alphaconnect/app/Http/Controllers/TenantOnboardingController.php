@@ -7,6 +7,7 @@ use App\Models\TenantOnboarding;
 use App\Models\TenantUser;
 use App\Services\Tenants\TenantRegistrationService;
 use App\Services\Tenants\TenantWelcomeSmsService;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,13 +17,18 @@ class TenantOnboardingController extends Controller
     /**
      * Retrieve the real-time onboarding and provisioning state of the active tenant.
      */
-    public function status(Request $request): JsonResponse
+    public function status(Request $request, TenantContext $context): JsonResponse
     {
         $user = $request->user();
-        $tenantId = $user?->tenant_id;
+        $tenant = $context->hasTenant()
+            ? $context->get()
+            : ($user?->tenant_id ? Tenant::query()->find($user->tenant_id) : null);
+        $tenantId = $tenant?->id;
         abort_unless($tenantId, 403, 'An active tenant membership is required.');
 
         $onboarding = TenantOnboarding::query()->where('tenant_id', $tenantId)->first();
+        $primaryDomain = $tenant->primaryDomain()->value('domain');
+        $portalUrl = $this->resolvePortalUrl($request, $primaryDomain);
 
         $completedSteps = $onboarding?->completed_steps ?? [];
         $currentStage = $onboarding?->current_stage;
@@ -48,6 +54,14 @@ class TenantOnboardingController extends Controller
                 'title' => 'Tenant & Account Identity',
                 'desc' => 'Organization isolated workspace and administrator credentials created',
                 'status' => 'completed',
+            ],
+            [
+                'key' => 'domain',
+                'title' => 'Subdomain & Tenant Routing',
+                'desc' => $primaryDomain
+                    ? "Dedicated ISP portal {$primaryDomain} bound and cached"
+                    : 'Dedicated ISP subdomain bound and cached for tenant resolution',
+                'status' => $resolveStageStatus('domain'),
             ],
             [
                 'key' => 'workspace',
@@ -85,6 +99,8 @@ class TenantOnboardingController extends Controller
             'welcome_sms_sent_at' => $onboarding?->welcome_sms_sent_at?->toISOString(),
             'welcome_sms_error' => $onboarding?->welcome_sms_error,
             'stages' => $stages,
+            'primary_domain' => $primaryDomain,
+            'portal_url' => $portalUrl,
             'is_ready' => $status === 'ready',
         ]);
     }
@@ -94,11 +110,12 @@ class TenantOnboardingController extends Controller
      */
     public function retry(
         Request $request,
+        TenantContext $context,
         TenantRegistrationService $registration,
         TenantWelcomeSmsService $welcomeSms,
     ): JsonResponse|RedirectResponse {
         $user = $request->user();
-        $tenantId = $user?->tenant_id;
+        $tenantId = $context->hasTenant() ? $context->id() : $user?->tenant_id;
         abort_unless($tenantId, 403, 'An active tenant membership is required.');
 
         $isOwner = TenantUser::query()
@@ -127,6 +144,8 @@ class TenantOnboardingController extends Controller
                 'failure_message' => $onboarding->failure_message,
                 'current_stage' => $onboarding->current_stage,
                 'completed_steps' => $onboarding->completed_steps ?? [],
+                'primary_domain' => $tenant->primaryDomain()->value('domain'),
+                'portal_url' => $this->resolvePortalUrl($request, $tenant->primaryDomain()->value('domain')),
             ]);
         }
 
@@ -142,5 +161,14 @@ class TenantOnboardingController extends Controller
             'status',
             $onboarding->failure_message ?? 'Setup could not finish. Please contact support.'
         );
+    }
+
+    private function resolvePortalUrl(Request $request, ?string $primaryDomain): string
+    {
+        if (config('app.subdomain_routing') && $primaryDomain) {
+            return $request->getScheme().'://'.$primaryDomain.'/dashboard';
+        }
+
+        return route('dashboard', absolute: false);
     }
 }

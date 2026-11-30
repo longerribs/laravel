@@ -17,6 +17,10 @@ const props = defineProps({
         type: String,
         default: 'register',
     },
+    tenantBaseDomain: {
+        type: String,
+        default: 'alphaconnect.co.ke',
+    },
 });
 
 const showPassword = ref(false);
@@ -35,6 +39,12 @@ const liveStages = ref([
         title: 'Tenant & Account Identity',
         desc: 'Creating isolated tenant workspace and admin account',
         status: 'completed',
+    },
+    {
+        key: 'domain',
+        title: 'Subdomain & Tenant Routing',
+        desc: 'Binding dedicated ISP subdomain and tenant resolver cache',
+        status: 'pending',
     },
     {
         key: 'workspace',
@@ -137,6 +147,13 @@ const pollOnboardingStatus = async () => {
             if (data.status === 'ready' || data.is_ready) {
                 stopPolling();
                 setTimeout(() => {
+                    if (data.portal_url && data.portal_url.startsWith('http')) {
+                        const targetUrl = new URL(data.portal_url);
+                        if (targetUrl.host !== window.location.host) {
+                            window.location.assign(data.portal_url);
+                            return;
+                        }
+                    }
                     router.visit(route('dashboard'));
                 }, 800);
             } else if (data.status === 'failed') {
@@ -387,9 +404,9 @@ onUnmounted(() => {
                         <Building2 class="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
                     </div>
                     <div v-if="form.business_name" class="mt-1 text-[11px] text-[var(--text-muted)] flex items-center gap-1">
-                        <span>Portal URL slug:</span>
+                        <span>Portal URL:</span>
                         <code class="px-1.5 py-0.2 rounded bg-[var(--surface-hover)] text-[var(--brand)] font-mono">
-                            alphaconnect.co.ke/portal/{{ tenantSlug }}
+                            {{ tenantSlug }}.{{ tenantBaseDomain }}
                         </code>
                     </div>
                     <InputError class="mt-1" :message="form.errors.business_name" />

@@ -34,6 +34,16 @@ class Tenant extends Model
         'ai_metered_billing_enabled' => 'boolean',
     ];
 
+    public function domains(): HasMany
+    {
+        return $this->hasMany(Domain::class);
+    }
+
+    public function primaryDomain(): HasOne
+    {
+        return $this->hasOne(Domain::class)->where('is_primary', true);
+    }
+
     public function customers(): HasMany
     {
         return $this->hasMany(Customer::class);
