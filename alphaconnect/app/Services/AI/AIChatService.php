@@ -29,25 +29,18 @@ class AIChatService
         $prompt = $this->promptBuilder->build($message, $relevantDocs);
 
         $result = $this->geminiProvider->generateWithUsage($prompt);
-        if (empty($result) || ! isset($result['text'])) {
-            $generated = $this->geminiProvider->generate($prompt);
-            $result = [
-                'text' => $generated,
-                'prompt_tokens' => (int) ceil(mb_strlen($prompt) / 4),
-                'completion_tokens' => (int) ceil(mb_strlen($generated) / 4),
-                'total_tokens' => (int) ceil((mb_strlen($prompt) + mb_strlen($generated)) / 4),
-                'model' => config('services.gemini.model', 'gemini-3.5-flash-lite'),
-            ];
-        }
-
-        $cleanAnswer = $this->formatHumanReadable($result['text'] ?? '');
+        $cleanAnswer = $this->formatHumanReadable((string) ($result['text'] ?? ''));
 
         return [
             'content' => $cleanAnswer ?: 'I could not find a clear answer from the current project docs. Please try a more specific question.',
-            'prompt_tokens' => (int) ($result['prompt_tokens'] ?? 0),
-            'completion_tokens' => (int) ($result['completion_tokens'] ?? 0),
-            'total_tokens' => (int) ($result['total_tokens'] ?? 0),
-            'model' => $result['model'] ?? 'gemini-3.5-flash-lite',
+            'prompt_tokens' => is_numeric($result['prompt_tokens'] ?? null) ? (int) $result['prompt_tokens'] : null,
+            'completion_tokens' => is_numeric($result['completion_tokens'] ?? null) ? (int) $result['completion_tokens'] : null,
+            'total_tokens' => is_numeric($result['total_tokens'] ?? null) ? (int) $result['total_tokens'] : null,
+            'model' => $result['model'] ?? 'gemini-2.5-flash-lite',
+            'completed' => (bool) ($result['completed'] ?? false),
+            'usage_available' => (bool) ($result['usage_available'] ?? false),
+            'finish_reason' => $result['finish_reason'] ?? null,
+            'error' => $result['error'] ?? null,
         ];
     }
 
@@ -80,13 +73,13 @@ class AIChatService
         });
     }
 
-    public function streamReply(AiConversation $conversation, string $message, Closure $onChunk): string
+    public function streamReply(AiConversation $conversation, string $message, Closure $onChunk, ?callable $onModel = null): array
     {
         $this->frequentQuestionService->record($conversation->tenant_id, $message);
         $documents = $this->documentationRetrievalService->search($message);
         $prompt = $this->promptBuilder->build($message, $documents);
 
-        return $this->geminiProvider->stream($prompt, $onChunk);
+        return $this->geminiProvider->stream($prompt, $onChunk, $onModel);
     }
 
     public function formatHumanReadable(string $text): string

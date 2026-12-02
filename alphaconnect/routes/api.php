@@ -61,12 +61,14 @@ Route::middleware([
     Route::get('ai/conversations', [AIConversationController::class, 'index'])->name('ai.conversations.index');
     Route::get('ai/billing-status', [AIController::class, 'billingStatus'])->name('ai.billing.status');
     Route::patch('ai/tenant-settings', [AIController::class, 'updateTenantSettings'])->name('ai.tenant.settings');
-    Route::get('ai/suggestions', [AIController::class, 'suggestions'])->name('ai.suggestions');
-    Route::post('ai/chat/stream', [AIController::class, 'stream'])->name('ai.chat.stream');
+    Route::get('ai/suggestions', [AIController::class, 'suggestions'])->middleware('throttle:ai-suggestions')->name('ai.suggestions');
+    Route::middleware('throttle:ai-chat')->group(function () {
+        Route::post('ai/chat/stream', [AIController::class, 'stream'])->name('ai.chat.stream');
+        Route::post('ai/chat', [AIController::class, 'chat'])->name('ai.chat');
+    });
     Route::post('ai/conversations', [AIConversationController::class, 'store'])->name('ai.conversations.store');
     Route::get('ai/conversations/{conversation}', [AIConversationController::class, 'show'])->name('ai.conversations.show');
     Route::delete('ai/conversations/{conversation}', [AIConversationController::class, 'destroy'])->name('ai.conversations.destroy');
-    Route::post('ai/chat', [AIController::class, 'chat'])->name('ai.chat');
 });
 
 // ─── Outreach SMS Module (Authenticated via Web Session or Tenant API Key) ──

@@ -42,7 +42,7 @@ After you submit the form, ALPHACONNECT prepares the workspace in stages:
 3. **Starter Network Workspace** prepares the starter hotspot theme and preview portal.
 4. **SMS Allowance Ledger** adds the welcome SMS allowance.
 5. **Evaluation Trial License** starts the trial.
-6. **ELARA AI Welcome Tier** adds the welcome AI credits.
+6. **ELARA AI Allowance** sets up the workspace's monthly AI credits.
 
 Keep the window open while these stages run. The page updates automatically.
 
@@ -58,9 +58,9 @@ A new workspace starts with:
 - a starter hotspot theme;
 - an inactive preview hotspot site and portal;
 - 10 one-time SMS welcome units;
-- 20 free ELARA AI welcome credits.
+- 20 free ELARA AI credits each month, shared by your team.
 
-The SMS units and AI credits are starter allowances, not recurring monthly credits. The trial starts when the workspace is created, not when you first add a subscriber.
+The SMS units are a one-time starter allowance. ELARA AI credits are a monthly allowance: they refresh at the start of each calendar month, and unused AI credits do not roll over. The trial starts when the workspace is created, not when you first add a subscriber.
 
 ## Your First Setup Tasks
 
@@ -69,7 +69,7 @@ The dashboard shows an **ISP Quick-Launch Setup Guide** until the main tasks are
 1. **Connect Gateway Router / NAS** if you will authenticate subscribers through your own network equipment.
 2. **Create Internet Packages** for the services you sell.
 3. **Review SMS Gateway & Welcome Allowance** before sending customer messages.
-4. **Open ELARA AI** to see the assistant and its allowance.
+4. **Open ELARA AI** to see the assistant and this month's allowance.
 5. **Set Up Payment Gateway** before accepting live online payments.
 6. **Add First Subscriber or Generate Vouchers**.
 

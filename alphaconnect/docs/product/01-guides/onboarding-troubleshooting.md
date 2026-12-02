@@ -80,9 +80,13 @@ The 10-unit welcome credit is added to the SMS wallet, but delivery depends on t
 
 Do not send repeated test messages until you confirm the wallet balance and provider setup.
 
-## I Do Not See the 20 ELARA AI Credits
+## I Do Not See the ELARA AI Credits
 
-Open the ELARA AI panel from the dashboard. Credit and usage information appears there. If the panel shows no allowance, provisioning may not have completed the AI stage. Retry provisioning or contact support.
+1. Confirm you are using the correct workspace. If you belong to more than one, switch to the one you want first.
+2. Open the ELARA AI panel from the dashboard. The usage bar shows the monthly allowance, for example **"Free Plan • 20 questions left."**
+3. If the panel shows an allowance error or no credits, provisioning may not have completed the AI stage. Retry provisioning or contact support.
+
+Only an active workspace owner or admin can request changes to the monthly allowance or spending limit.
 
 ## I Need to Start Over
 

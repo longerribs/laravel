@@ -28,9 +28,9 @@ During the trial you can explore the product and prepare your setup. The trial i
 - access to the main workspace features;
 - a starter hotspot theme and preview portal;
 - 10 one-time SMS welcome units;
-- 20 free ELARA AI welcome credits.
+- 20 free ELARA AI credits each month, shared by your team.
 
-The welcome SMS units and AI credits are limited starter allowances. They are not refilled automatically at the start of each month.
+The SMS units are a one-time starter allowance. ELARA AI credits refresh at the start of each calendar month, and unused AI credits do not roll over.
 
 ## Find the Trial Status
 

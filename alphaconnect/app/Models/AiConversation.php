@@ -25,7 +25,7 @@ class AiConversation extends Model
     {
         static::creating(function (self $conversation): void {
             $conversation->provider ??= 'gemini';
-            $conversation->model ??= config('services.gemini.model', 'gemini-1.5-flash');
+            $conversation->model ??= config('services.gemini.model', 'gemini-2.5-flash-lite');
         });
     }
 

@@ -6,7 +6,20 @@ ELARA is ALPHACONNECT's built-in assistant. You can ask it questions about your 
 
 ## Opening the Chat
 
-Look for the **sparkle icon** (✨) in the bottom-right corner of any page. Click it to open the chat panel. ELARA remembers your conversation while you stay on the page.
+Look for the **sparkle icon** (✨) in the bottom-right corner of any page. Click it to open the chat panel. ELARA remembers your conversation while you stay signed in.
+
+---
+
+## Before You Start: Use the Right Workspace
+
+ELARA always answers using the workspace you are currently using.
+
+- If you belong to more than one workspace, switch to the correct one **before** asking a question.
+- Your conversation, free messages, and spending limit all belong to that workspace.
+- If no active workspace is selected, ELARA shows **"An active tenant is required to use ELARA chat"** and cannot answer. Select a workspace and try again.
+
+> [!TIP]
+> If an answer looks like it came from the wrong ISP, close ELARA, switch to the correct workspace, and ask again.
 
 ---
 
@@ -24,6 +37,15 @@ ELARA answers based on how ALPHACONNECT works, so you get relevant, specific ans
 
 ---
 
+## How Your Conversation Is Saved
+
+- Your messages are saved to your account so you can continue the same chat later.
+- Use the **new chat** icon (the square with a plus) at the top of the panel to start a fresh conversation.
+- Conversations are private to you and the workspace you were using. Other workspaces cannot see them.
+- Messages are kept for about **90 days**, then removed automatically.
+
+---
+
 ## Free Messages vs. Paid Messages
 
 Every workspace gets a set number of **free messages** each month. This lets you try ELARA without any extra cost.
@@ -32,11 +54,20 @@ Every workspace gets a set number of **free messages** each month. This lets you
 
 | What | Detail |
 |---|---|
-| **Free messages per month** | 20 (your administrator can increase this) |
+| **Free messages per month** | 20 (your workspace owner or admin can change this) |
 | **Cost** | Nothing — completely free |
-| **Resets** | On the first of every month |
+| **Shared by** | Everyone in your workspace |
+| **Resets** | At the start of each calendar month |
 
-You can see how many free messages you have left inside the chat panel. A small counter shows, for example, **"17 free messages remaining."**
+The chat panel shows how many free messages are left, for example **"Free Plan • 17 questions left."**
+
+### Only Completed Answers Use a Free Message
+
+A free message is used only when ELARA finishes a complete answer.
+
+- If the connection drops, ELARA pauses, or the answer cannot be completed, **no free message is used**.
+- If an answer stops halfway, the partial text is removed so you never keep a broken reply. Simply ask again.
+- A failed question may still appear in the conversation history, but it does not reduce your allowance.
 
 > [!TIP]
 > Use your free messages for quick how-to questions. ELARA is fastest and most useful when asked one clear question at a time.
@@ -45,40 +76,56 @@ You can see how many free messages you have left inside the chat panel. A small 
 
 ### When Your Free Messages Run Out
 
-Once your 20 free messages are used up, one of two things happens depending on how your workspace is set up:
+Once your free messages are used up, one of two things happens depending on how your workspace is set up:
 
 **If pay-as-you-go is enabled:**
-ELARA keeps working. Each additional message costs a small amount that is added to your monthly ALPHACONNECT bill at the end of the month. You will see a live cost running total inside the chat.
+ELARA keeps working. Each additional answer costs a small amount that is added to your monthly ALPHACONNECT bill at the end of the month. You will see a live cost total inside the chat.
 
 **If pay-as-you-go is not enabled:**
-ELARA stops responding until your free messages reset at the start of the next month.
+ELARA pauses until your free messages reset at the start of the next month.
 
-Your workspace administrator decides which option is active.
-
----
-
-## Understanding Your Monthly Usage
-
-Inside the chat, a small status bar shows your current usage for the month. Here is what it means:
-
-| Label | What it means |
-|---|---|
-| **Free tier** | You are still using your included free messages |
-| **Metered** | Your free messages are used up; additional messages are being charged |
-| **Credits used / remaining** | How many of your free messages have been used this month |
-| **Resets on [date]** | When your free message count starts fresh again |
+Your workspace owner or admin decides which option is active.
 
 ---
 
-## Warning Notices
+## Understanding Your Usage Bar
 
-ELARA shows a yellow notice when you are getting close to your limits, so you are never surprised.
+Inside the chat, a small status bar shows your current usage for the month. Here is what each message means:
 
-| Notice | When it appears |
+| What you see | What it means |
 |---|---|
-| **"You have used 80% of your free messages"** | When 16 of your 20 free messages are gone |
-| **"Approaching your monthly spending limit"** | When your pay-as-you-go cost reaches 80% of the monthly budget your admin set |
-| **"Monthly AI limit reached"** | When ELARA is paused for the rest of the month |
+| **Free Plan • 12 questions left** | You are still using your included free messages |
+| **12 free queries remaining before metered billing begins** | You have used 80% of your free messages — use them carefully |
+| **Metered usage active • KES 23.40 accrued on cycle** | Your free messages are used up; paid answers are being added to this month's bill |
+| **Approaching monthly AI ceiling (KES 1,820 / KES 2,000)** | Paid usage is close to the workspace spending limit |
+| **Monthly AI budget limit reached (KES 2,000)** | ELARA is paused for the rest of the month |
+
+---
+
+## Rate Limits: Keeping ELARA Available
+
+To keep ELARA responsive for everyone, there are fair-use limits:
+
+- Each person can send up to **10 messages per minute**.
+- Each workspace can send up to **120 messages per minute** in total.
+- Suggested questions are limited separately.
+
+If you send messages too quickly, ELARA shows a **"Too many requests"** message. Wait about a minute and try again. Rate limits are separate from your free messages, and waiting never uses a credit.
+
+---
+
+## When Something Goes Wrong
+
+| What you see | What to do |
+|---|---|
+| **"Your session may have expired"** | Reload the page and sign in again |
+| **"The AI service could not complete this response"** | A temporary connection issue — ask again. No free message is used |
+| **An answer stops halfway** | The partial answer is removed automatically. Ask again to get a complete reply |
+| **"An active tenant is required"** | Switch to an active workspace before using ELARA |
+| **"Monthly AI budget limit reached"** | Ask your workspace owner or admin to raise the limit, or wait until next month |
+| **"Included AI credits are exhausted and paid usage is disabled"** | Ask your owner or admin to enable pay-as-you-go, or wait until next month |
+| **"Too many requests"** | Wait about a minute, then send your question again |
+| **"ELARA returned an unexpected response"** | Try again. If it keeps happening, contact support |
 
 ---
 
@@ -88,16 +135,20 @@ ELARA shows a yellow notice when you are getting close to your limits, so you ar
 - **One question at a time.** ELARA handles focused questions better than long multi-part paragraphs.
 - **If the answer is wrong, say so.** You can type "that's not quite right" or ask a follow-up question to get a better response.
 - **Use the suggested prompts.** When you open the chat, ELARA shows a few clickable suggestions based on what page you are on. These are good starting points.
+- **Ask again after an interruption.** Interrupted answers do not use a free message, so retrying costs nothing.
 
 ---
 
 ## Privacy & Your Data
 
-ELARA only has access to information about your own workspace. It cannot see other ISPs' data. Your conversations are stored privately in your account and are not shared.
+- ELARA only has access to information about your own workspace. It cannot see other ISPs' data.
+- Your conversations are stored privately in your account and are not shared with other workspaces.
+- To generate an answer, your question and the most relevant ALPHACONNECT help content are sent to Google's Gemini service. They are not used to train another ISP's answers.
+- ELARA uses fast Gemini Flash-Lite models with an automatic backup model, so service can continue if the preferred model is temporarily unavailable.
 
 ---
 
 ## Where to Go Next
 
-- [Understanding ELARA AI Billing & Limits](elara-ai-billing.md) — for workspace administrators
+- [Understanding ELARA AI Billing & Limits](elara-ai-billing.md) — for workspace owners and admins
 - [Getting Started with ALPHACONNECT](getting-started.md)

@@ -163,6 +163,10 @@ const submit = async (text = null) => {
     } catch (err) {
         console.error('ELARA AI request failed:', err);
         error.value = err.message || 'Something went wrong.';
+        const lastMessage = messages.value[messages.value.length - 1];
+        if (lastMessage?.role === 'assistant' && lastMessage.streaming) {
+            messages.value.pop();
+        }
         if (messages.value[messages.value.length - 1]?.role === 'user') {
             messages.value.push({
                 role: 'assistant',
@@ -182,12 +186,17 @@ const streamChat = async (message) => {
         credentials: 'same-origin',
         headers: {
             'Content-Type': 'application/json',
-            'Accept': 'text/event-stream',
+            'Accept': 'application/json, text/event-stream',
             'X-CSRF-TOKEN': csrfToken(),
             'X-XSRF-TOKEN': xsrfToken(),
         },
         body: JSON.stringify({ message, conversation_id: conversationId.value }),
     });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (response.redirected || contentType.includes('text/html')) {
+        throw new Error('Your session may have expired. Reload the page and sign in again.');
+    }
 
     if (!response.ok) {
         const raw = await response.text();
@@ -201,6 +210,10 @@ const streamChat = async (message) => {
             billingStatus.value = payload.billing_status;
         }
         throw new Error(payload.message || `Request failed (${response.status})`);
+    }
+
+    if (!contentType.includes('text/event-stream')) {
+        throw new Error(`ELARA returned an unexpected response (${response.status}). Please try again.`);
     }
 
     if (!response.body) {
@@ -223,12 +236,15 @@ const streamChat = async (message) => {
             conversationId.value = payload.conversation_id;
         } else if (eventName === 'token') {
             if (assistantIndex === null) {
-                messages.value.push({ role: 'assistant', content: '' });
+                messages.value.push({ role: 'assistant', content: '', streaming: true });
                 assistantIndex = messages.value.length - 1;
             }
             messages.value[assistantIndex].content += payload.text || '';
             scrollThreadToBottom();
         } else if (eventName === 'done') {
+            if (assistantIndex !== null) {
+                delete messages.value[assistantIndex].streaming;
+            }
             if (payload.billing_status) {
                 billingStatus.value = payload.billing_status;
             }
@@ -237,18 +253,25 @@ const streamChat = async (message) => {
         }
     };
 
-    while (true) {
-        const { value, done } = await reader.read();
-        buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-        const frames = buffer.split(/\r?\n\r?\n/);
-        buffer = frames.pop() || '';
-        frames.forEach(handleFrame);
-        if (done) break;
-    }
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+            const frames = buffer.split(/\r?\n\r?\n/);
+            buffer = frames.pop() || '';
+            frames.forEach(handleFrame);
+            if (done) break;
+        }
 
-    if (buffer.trim()) handleFrame(buffer);
-    if (assistantIndex === null) {
-        throw new Error('The assistant returned an empty response.');
+        if (buffer.trim()) handleFrame(buffer);
+        if (assistantIndex === null) {
+            throw new Error('The assistant returned an empty response.');
+        }
+    } catch (streamError) {
+        if (assistantIndex !== null) {
+            messages.value.splice(assistantIndex, 1);
+        }
+        throw streamError;
     }
 };
 

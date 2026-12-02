@@ -15,26 +15,24 @@ class GeminiProvider
     public function generateWithUsage(string $prompt): array
     {
         $apiKey = config('services.gemini.api_key');
-        $preferredModel = config('services.gemini.model', 'gemini-3.5-flash-lite');
-        $fallbackModels = config('services.gemini.fallback_models', [
-            'gemini-flash-latest',
-            'gemini-3.8-flash',
-            'gemini-3.5-flash',
-        ]);
+        $models = $this->models();
+        $preferredModel = $models[0] ?? 'gemini-2.5-flash-lite';
 
         if (blank($apiKey)) {
             $fallback = 'I’m running in local fallback mode. ALPHACONNECT is an ISP billing and hotspot management app with PPPoE, RouterOS, billing, payments, and support workflows. Ask me about a specific dashboard area or feature and I’ll narrow it down.';
 
             return [
                 'text' => $fallback,
-                'prompt_tokens' => (int) ceil(mb_strlen($prompt) / 4),
-                'completion_tokens' => (int) ceil(mb_strlen($fallback) / 4),
-                'total_tokens' => (int) ceil((mb_strlen($prompt) + mb_strlen($fallback)) / 4),
+                'prompt_tokens' => null,
+                'completion_tokens' => null,
+                'total_tokens' => null,
                 'model' => 'local-fallback',
+                'completed' => false,
+                'usage_available' => false,
+                'finish_reason' => null,
+                'error' => 'provider_unconfigured',
             ];
         }
-
-        $models = array_values(array_filter(array_unique(array_merge([$preferredModel], (array) $fallbackModels))));
 
         $options = $this->resolveHttpOptions();
 
@@ -52,19 +50,25 @@ class GeminiProvider
                     $data = $response->json();
                     $parts = data_get($data, 'candidates.0.content.parts', []);
                     $text = collect($parts)->pluck('text')->filter()->implode("\n");
+                    $finishReason = data_get($data, 'candidates.0.finishReason');
+                    $promptTokens = data_get($data, 'usageMetadata.promptTokenCount');
+                    $completionTokens = data_get($data, 'usageMetadata.candidatesTokenCount');
+                    $totalTokens = data_get($data, 'usageMetadata.totalTokenCount');
+                    $usageAvailable = is_numeric($promptTokens)
+                        && is_numeric($completionTokens)
+                        && is_numeric($totalTokens);
 
-                    if (! empty(trim($text))) {
-                        $promptTokens = (int) data_get($data, 'usageMetadata.promptTokenCount', ceil(mb_strlen($prompt) / 4));
-                        $completionTokens = (int) data_get($data, 'usageMetadata.candidatesTokenCount', ceil(mb_strlen($text) / 4));
-                        $totalTokens = (int) data_get($data, 'usageMetadata.totalTokenCount', $promptTokens + $completionTokens);
-
-                        return [
-                            'text' => trim($text),
-                            'prompt_tokens' => $promptTokens,
-                            'completion_tokens' => $completionTokens,
-                            'total_tokens' => $totalTokens,
-                            'model' => $model,
-                        ];
+                    if (trim($text) !== '') {
+                        return $this->generationResult(
+                            trim($text),
+                            $model,
+                            $usageAvailable ? (int) $promptTokens : null,
+                            $usageAvailable ? (int) $completionTokens : null,
+                            $usageAvailable ? (int) $totalTokens : null,
+                            $finishReason,
+                            $usageAvailable && $finishReason === 'STOP',
+                            $usageAvailable ? null : 'usage_unavailable'
+                        );
                     }
                 } else {
                     Log::warning('Gemini API call returned non-200 status', [
@@ -87,24 +91,36 @@ class GeminiProvider
 
         return [
             'text' => $fallbackMsg,
-            'prompt_tokens' => (int) ceil(mb_strlen($prompt) / 4),
-            'completion_tokens' => (int) ceil(mb_strlen($fallbackMsg) / 4),
-            'total_tokens' => (int) ceil((mb_strlen($prompt) + mb_strlen($fallbackMsg)) / 4),
-            'model' => $preferredModel,
+            'prompt_tokens' => null,
+            'completion_tokens' => null,
+            'total_tokens' => null,
+            'model' => 'unavailable',
+            'completed' => false,
+            'usage_available' => false,
+            'finish_reason' => null,
+            'error' => 'provider_unavailable',
         ];
     }
 
-    public function stream(string $prompt, callable $onChunk): string
+    public function stream(string $prompt, callable $onChunk, ?callable $onModel = null): array
     {
         $apiKey = config('services.gemini.api_key');
 
         if (blank($apiKey)) {
-            $fallback = 'I am running in local fallback mode. Ask me about ALPHACONNECT packages, subscribers, billing, payments, routers, or support.';
-            foreach (preg_split('/(\s+)/u', $fallback, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) as $chunk) {
-                $onChunk($chunk);
-            }
+            $result = [
+                'text' => '',
+                'prompt_tokens' => null,
+                'completion_tokens' => null,
+                'total_tokens' => null,
+                'model' => 'local-fallback',
+                'completed' => false,
+                'usage_available' => false,
+                'finish_reason' => null,
+                'error' => 'provider_unconfigured',
+            ];
+            $onModel?->__invoke('local-fallback');
 
-            return $fallback;
+            return $result;
         }
 
         $models = $this->models();
@@ -134,12 +150,16 @@ class GeminiProvider
                     continue;
                 }
 
-                $answer = $this->readStream($response, function (string $chunk) use (&$modelAnswer, $onChunk): void {
+                $result = $this->readStream($response, function (string $chunk) use (&$modelAnswer, $onChunk): void {
                     $modelAnswer .= $chunk;
                     $onChunk($chunk);
                 });
-                if ($answer !== '') {
-                    return $answer;
+                $result['model'] = $model;
+
+                if ($modelAnswer !== '' || $result['completed']) {
+                    $onModel?->__invoke($model);
+
+                    return $result;
                 }
             } catch (\Throwable $e) {
                 Log::warning('Gemini streaming request failed', [
@@ -148,22 +168,56 @@ class GeminiProvider
                 ]);
 
                 if ($modelAnswer !== '') {
-                    return $modelAnswer;
+                    $result = [
+                        'text' => $modelAnswer,
+                        'prompt_tokens' => null,
+                        'completion_tokens' => null,
+                        'total_tokens' => null,
+                        'model' => $model,
+                        'completed' => false,
+                        'usage_available' => false,
+                        'finish_reason' => null,
+                        'error' => 'stream_transport_failed',
+                    ];
+                    $onModel?->__invoke($model);
+
+                    return $result;
                 }
             }
         }
 
-        $message = 'The AI service is temporarily unavailable. Please try again in a moment.';
-        $onChunk($message);
+        $result = [
+            'text' => '',
+            'prompt_tokens' => null,
+            'completion_tokens' => null,
+            'total_tokens' => null,
+            'model' => 'unavailable',
+            'completed' => false,
+            'usage_available' => false,
+            'finish_reason' => null,
+            'error' => 'provider_unavailable',
+        ];
+        $onModel?->__invoke('unavailable');
 
-        return $message;
+        return $result;
     }
 
-    protected function readStream($response, callable $onChunk): string
+    protected function readStream($response, callable $onChunk): array
     {
         $stream = $response->toPsrResponse()->getBody();
         $buffer = '';
         $answer = '';
+        $result = [
+            'text' => '',
+            'prompt_tokens' => null,
+            'completion_tokens' => null,
+            'total_tokens' => null,
+            'model' => null,
+            'completed' => false,
+            'usage_available' => false,
+            'finish_reason' => null,
+            'error' => null,
+        ];
 
         while (! $stream->eof()) {
             $buffer .= $stream->read(2048);
@@ -171,26 +225,52 @@ class GeminiProvider
             while (($lineEnd = strpos($buffer, "\n")) !== false) {
                 $line = trim(substr($buffer, 0, $lineEnd));
                 $buffer = substr($buffer, $lineEnd + 1);
-                $answer .= $this->emitSseLine($line, $onChunk);
+                $answer .= $this->emitSseLine($line, $onChunk, $result);
             }
         }
 
         if (trim($buffer) !== '') {
-            $answer .= $this->emitSseLine(trim($buffer), $onChunk);
+            $answer .= $this->emitSseLine(trim($buffer), $onChunk, $result);
         }
 
-        return $answer;
+        $result['text'] = $answer;
+        $result['completed'] = $result['usage_available'] && $result['finish_reason'] === 'STOP' && trim($answer) !== '';
+        if (! $result['usage_available']) {
+            $result['error'] = 'usage_unavailable';
+        } elseif ($result['finish_reason'] !== 'STOP') {
+            $result['error'] = 'generation_incomplete';
+        }
+
+        return $result;
     }
 
-    protected function emitSseLine(string $line, callable $onChunk): string
+    protected function emitSseLine(string $line, callable $onChunk, array &$result): string
     {
         if (! str_starts_with($line, 'data:')) {
             return '';
         }
 
         $payload = json_decode(trim(substr($line, 5)), true);
+        if (! is_array($payload)) {
+            return '';
+        }
+
         $parts = data_get($payload, 'candidates.0.content.parts', []);
         $text = collect($parts)->pluck('text')->filter()->implode('');
+        $finishReason = data_get($payload, 'candidates.0.finishReason');
+        $promptTokens = data_get($payload, 'usageMetadata.promptTokenCount');
+        $completionTokens = data_get($payload, 'usageMetadata.candidatesTokenCount');
+        $totalTokens = data_get($payload, 'usageMetadata.totalTokenCount');
+
+        if ($finishReason !== null) {
+            $result['finish_reason'] = $finishReason;
+        }
+        if (is_numeric($promptTokens) && is_numeric($completionTokens) && is_numeric($totalTokens)) {
+            $result['prompt_tokens'] = (int) $promptTokens;
+            $result['completion_tokens'] = (int) $completionTokens;
+            $result['total_tokens'] = (int) $totalTokens;
+            $result['usage_available'] = true;
+        }
 
         if ($text !== '') {
             $onChunk($text);
@@ -212,11 +292,34 @@ class GeminiProvider
         ];
     }
 
+    private function generationResult(
+        string $text,
+        string $model,
+        ?int $promptTokens,
+        ?int $completionTokens,
+        ?int $totalTokens,
+        ?string $finishReason,
+        bool $completed,
+        ?string $error
+    ): array {
+        return [
+            'text' => $text,
+            'prompt_tokens' => $promptTokens,
+            'completion_tokens' => $completionTokens,
+            'total_tokens' => $totalTokens,
+            'model' => $model,
+            'completed' => $completed,
+            'usage_available' => $promptTokens !== null && $completionTokens !== null && $totalTokens !== null,
+            'finish_reason' => $finishReason,
+            'error' => $error ?? ($completed ? null : 'generation_incomplete'),
+        ];
+    }
+
     protected function models(): array
     {
         return array_values(array_filter(array_unique(array_merge(
-            [config('services.gemini.model', 'gemini-2.5-flash')],
-            (array) config('services.gemini.fallback_models', [])
+            [config('services.gemini.model', 'gemini-2.5-flash-lite')],
+            (array) config('services.gemini.fallback_models', ['gemini-3.5-flash-lite'])
         ))));
     }
 

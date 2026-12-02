@@ -3,6 +3,7 @@
 namespace App\Services\AI;
 
 use App\Models\AiTenantMonthlyUsage;
+use App\Models\AiUsageReservation;
 use App\Models\Tenant;
 use App\Services\Licensing\FxRateService;
 use Carbon\Carbon;
@@ -26,12 +27,18 @@ class AiMeteredBillingService
         $isFreeTier = $freeCreditsUsed < $freeCreditsTotal;
 
         $budgetCpKes = (float) ($tenant->ai_monthly_budget_ceiling_kes ?? config('ai.pricing.default_budget_ceiling_kes', 2000.00));
+        $pendingReservations = AiUsageReservation::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('month_key', $monthKey)
+            ->where('status', AiUsageReservation::STATUS_PENDING)
+            ->where('expires_at', '>', now())
+            ->sum('reserved_cost_kes');
         $totalCostKes = (float) $usage->total_cost_kes;
-        $budgetConsumedPercent = $budgetCpKes > 0 ? round(($totalCostKes / $budgetCpKes) * 100, 1) : 0.0;
+        $budgetConsumedPercent = $budgetCpKes > 0 ? round((($totalCostKes + $pendingReservations) / $budgetCpKes) * 100, 1) : 0.0;
 
         $freeTier80Percent = $isFreeTier && ($freeCreditsUsed >= (int) floor($freeCreditsTotal * 0.8));
         $budget80Percent = ! $isFreeTier && ($totalCostKes >= ($budgetCpKes * 0.8));
-        $budgetExceeded = ! $isFreeTier && ($totalCostKes >= $budgetCpKes);
+        $budgetExceeded = ! $isFreeTier && (($totalCostKes + $pendingReservations) >= $budgetCpKes);
 
         $meteredEnabled = (bool) ($tenant->ai_metered_billing_enabled ?? true);
         $canPrompt = $isFreeTier || ($meteredEnabled && ! $budgetExceeded);
@@ -52,6 +59,7 @@ class AiMeteredBillingService
                 'total_tokens' => (int) $usage->total_tokens,
                 'total_cost_usd' => (float) $usage->total_cost_usd,
                 'total_cost_kes' => $totalCostKes,
+                'reserved_cost_kes' => (float) $pendingReservations,
                 'budget_ceiling_kes' => $budgetCpKes,
                 'budget_consumed_percent' => $budgetConsumedPercent,
                 'warning_80_percent' => $budget80Percent,
@@ -74,9 +82,13 @@ class AiMeteredBillingService
 
     public function calculateCost(string $model, int $promptTokens, int $completionTokens, float $multiplier = 1.0000, ?float $exchangeRate = null): array
     {
-        $modelRates = config("ai.pricing.models.{$model}")
-            ?? config('ai.pricing.models.gemini-3.5-flash-lite')
-            ?? ['input_per_million_usd' => 0.30, 'output_per_million_usd' => 2.50];
+        $multiplier = is_finite($multiplier) ? round(min(3.0, max(0.5, $multiplier)), 4) : 1.0;
+        $modelPricing = config('ai.pricing.models', []);
+        $modelRates = in_array($model, ['local-fallback', 'unavailable'], true)
+            ? ['input_per_million_usd' => 0.0, 'output_per_million_usd' => 0.0]
+            : ($modelPricing[$model]
+                ?? $modelPricing['gemini-3.5-flash-lite']
+                ?? ['input_per_million_usd' => 0.30, 'output_per_million_usd' => 2.50]);
 
         $inputCostUsd = ($promptTokens / 1_000_000) * (float) $modelRates['input_per_million_usd'];
         $outputCostUsd = ($completionTokens / 1_000_000) * (float) $modelRates['output_per_million_usd'];
@@ -93,11 +105,12 @@ class AiMeteredBillingService
         ];
     }
 
-    public function recordUsage(Tenant $tenant, int $promptTokens, int $completionTokens, string $model): array
+    public function reserve(Tenant $tenant, int $userId): ?AiUsageReservation
     {
         $monthKey = Carbon::now()->format('Y-m');
 
-        return DB::transaction(function () use ($tenant, $monthKey, $promptTokens, $completionTokens, $model): array {
+        return DB::transaction(function () use ($tenant, $userId, $monthKey): ?AiUsageReservation {
+            $lockedTenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->id);
             $usage = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
                 ->where('month_key', $monthKey)
                 ->lockForUpdate()
@@ -110,50 +123,184 @@ class AiMeteredBillingService
                 ]);
             }
 
-            $freeLimit = max(0, (int) ($tenant->ai_free_tier_credits ?? config('ai.pricing.default_free_tier_credits', 20)));
-            $isFreeTier = $usage->free_credits_used < $freeLimit;
+            AiUsageReservation::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('month_key', $monthKey)
+                ->where('status', AiUsageReservation::STATUS_PENDING)
+                ->where('expires_at', '<=', now())
+                ->update(['status' => AiUsageReservation::STATUS_RELEASED, 'updated_at' => now()]);
 
-            if ($isFreeTier) {
-                $usage->free_credits_used += 1;
-                $costDetails = [
-                    'cost_usd' => 0.0,
-                    'cost_kes' => 0.0,
-                    'exchange_rate' => 1.0,
-                    'multiplier' => 1.0,
-                ];
-            } else {
-                $multiplier = (float) ($tenant->ai_pricing_multiplier ?? 1.0000);
-                $costDetails = $this->calculateCost($model, $promptTokens, $completionTokens, $multiplier);
+            $pending = AiUsageReservation::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('month_key', $monthKey)
+                ->where('status', AiUsageReservation::STATUS_PENDING)
+                ->where('expires_at', '>', now());
+            $freeLimit = max(0, (int) ($lockedTenant->ai_free_tier_credits ?? config('ai.pricing.default_free_tier_credits', 20)));
+            $pendingFree = (clone $pending)->where('tier', 'free')->count();
 
-                $usage->metered_queries_count += 1;
-                $usage->prompt_tokens += $promptTokens;
-                $usage->completion_tokens += $completionTokens;
-                $usage->total_tokens += ($promptTokens + $completionTokens);
-                $usage->total_cost_usd += $costDetails['cost_usd'];
-                $usage->total_cost_kes += $costDetails['cost_kes'];
+            if ((int) $usage->free_credits_used + $pendingFree < $freeLimit) {
+                return AiUsageReservation::create([
+                    'tenant_id' => $tenant->id,
+                    'user_id' => $userId,
+                    'month_key' => $monthKey,
+                    'tier' => 'free',
+                    'status' => AiUsageReservation::STATUS_PENDING,
+                    'reserved_cost_kes' => 0,
+                    'expires_at' => now()->addMinutes(10),
+                ]);
             }
 
-            $usage->save();
+            if (! (bool) $lockedTenant->ai_metered_billing_enabled) {
+                return null;
+            }
 
-            Log::info('Recorded ELARA AI Usage', [
+            $budgetKes = (float) ($lockedTenant->ai_monthly_budget_ceiling_kes ?? config('ai.pricing.default_budget_ceiling_kes', 2000));
+            $spentKes = (float) $usage->total_cost_kes;
+            $reservedKes = (float) (clone $pending)->where('tier', 'metered')->sum('reserved_cost_kes');
+            $requestReservationKes = $this->maximumRequestCostKes((float) $lockedTenant->ai_pricing_multiplier);
+
+            if ($spentKes + $reservedKes + $requestReservationKes > $budgetKes) {
+                return null;
+            }
+
+            return AiUsageReservation::create([
                 'tenant_id' => $tenant->id,
-                'is_free_tier' => $isFreeTier,
+                'user_id' => $userId,
+                'month_key' => $monthKey,
+                'tier' => 'metered',
+                'status' => AiUsageReservation::STATUS_PENDING,
+                'reserved_cost_kes' => $requestReservationKes,
+                'expires_at' => now()->addMinutes(10),
+            ]);
+        }, attempts: 3);
+    }
+
+    public function release(AiUsageReservation $reservation): void
+    {
+        DB::transaction(function () use ($reservation): void {
+            Tenant::query()->lockForUpdate()->findOrFail($reservation->tenant_id);
+            $locked = AiUsageReservation::query()->lockForUpdate()->find($reservation->id);
+            if ($locked && $locked->status === AiUsageReservation::STATUS_PENDING) {
+                $locked->update(['status' => AiUsageReservation::STATUS_RELEASED]);
+            }
+        });
+    }
+
+    public function finalize(
+        AiUsageReservation $reservation,
+        int $promptTokens,
+        int $completionTokens,
+        string $model
+    ): ?array {
+        return DB::transaction(function () use ($reservation, $promptTokens, $completionTokens, $model): ?array {
+            $tenant = Tenant::query()->lockForUpdate()->findOrFail($reservation->tenant_id);
+            $lockedReservation = AiUsageReservation::query()->lockForUpdate()->find($reservation->id);
+            if (! $lockedReservation || $lockedReservation->status !== AiUsageReservation::STATUS_PENDING) {
+                return null;
+            }
+
+            $usage = AiTenantMonthlyUsage::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('month_key', $lockedReservation->month_key)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedReservation->tier === 'free') {
+                $usage->increment('free_credits_used');
+                $lockedReservation->update(['status' => AiUsageReservation::STATUS_COMPLETED]);
+
+                return [
+                    'is_free_tier' => true,
+                    'prompt_tokens' => $promptTokens,
+                    'completion_tokens' => $completionTokens,
+                    'total_tokens' => $promptTokens + $completionTokens,
+                    'cost_usd' => 0.0,
+                    'cost_kes' => 0.0,
+                ];
+            }
+
+            if (! (bool) $tenant->ai_metered_billing_enabled) {
+                $lockedReservation->update(['status' => AiUsageReservation::STATUS_RELEASED]);
+
+                return [
+                    'is_free_tier' => false,
+                    'prompt_tokens' => $promptTokens,
+                    'completion_tokens' => $completionTokens,
+                    'total_tokens' => $promptTokens + $completionTokens,
+                    'cost_usd' => 0.0,
+                    'cost_kes' => 0.0,
+                    'not_charged' => true,
+                ];
+            }
+
+            $costDetails = $this->calculateCost(
+                $model,
+                $promptTokens,
+                $completionTokens,
+                (float) $tenant->ai_pricing_multiplier,
+                min($this->resolveExchangeRate(), (float) config('ai.pricing.reservation_max_exchange_rate', 500.0))
+            );
+            $pendingOtherKes = (float) AiUsageReservation::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('month_key', $lockedReservation->month_key)
+                ->where('status', AiUsageReservation::STATUS_PENDING)
+                ->where('id', '!=', $lockedReservation->id)
+                ->where('expires_at', '>', now())
+                ->where('tier', 'metered')
+                ->sum('reserved_cost_kes');
+            $budgetKes = (float) ($tenant->ai_monthly_budget_ceiling_kes ?? config('ai.pricing.default_budget_ceiling_kes', 2000));
+
+            if ($costDetails['cost_kes'] > (float) $lockedReservation->reserved_cost_kes
+                || (float) $usage->total_cost_kes + $pendingOtherKes + $costDetails['cost_kes'] > $budgetKes) {
+                $lockedReservation->update(['status' => AiUsageReservation::STATUS_RELEASED]);
+
+                return null;
+            }
+
+            $usage->metered_queries_count++;
+            $usage->prompt_tokens += $promptTokens;
+            $usage->completion_tokens += $completionTokens;
+            $usage->total_tokens += $promptTokens + $completionTokens;
+            $usage->total_cost_usd += $costDetails['cost_usd'];
+            $usage->total_cost_kes += $costDetails['cost_kes'];
+            $usage->save();
+            $lockedReservation->update(['status' => AiUsageReservation::STATUS_COMPLETED]);
+
+            Log::info('Finalized ELARA AI Usage', [
+                'tenant_id' => $tenant->id,
+                'is_free_tier' => false,
                 'tokens' => $promptTokens + $completionTokens,
                 'cost_kes' => $costDetails['cost_kes'],
                 'current_total_kes' => $usage->total_cost_kes,
             ]);
 
             return [
-                'is_free_tier' => $isFreeTier,
+                'is_free_tier' => false,
                 'prompt_tokens' => $promptTokens,
                 'completion_tokens' => $completionTokens,
                 'total_tokens' => $promptTokens + $completionTokens,
                 'cost_usd' => $costDetails['cost_usd'],
                 'cost_kes' => $costDetails['cost_kes'],
-                'free_credits_used' => $usage->free_credits_used,
-                'metered_queries_count' => $usage->metered_queries_count,
             ];
-        });
+        }, attempts: 3);
+    }
+
+    private function maximumRequestCostKes(float $multiplier): float
+    {
+        $maxPromptTokens = (int) config('ai.pricing.max_prompt_bytes', 100000);
+        $maxCompletionTokens = (int) config('services.gemini.max_output_tokens', 350);
+        $maximumInputRate = 0.0;
+        $maximumOutputRate = 0.0;
+        foreach ((array) config('ai.pricing.models', []) as $rates) {
+            $maximumInputRate = max($maximumInputRate, (float) ($rates['input_per_million_usd'] ?? 0));
+            $maximumOutputRate = max($maximumOutputRate, (float) ($rates['output_per_million_usd'] ?? 0));
+        }
+
+        $maxCostUsd = ($maxPromptTokens * $maximumInputRate + $maxCompletionTokens * $maximumOutputRate) / 1_000_000;
+        $maxMultiplier = min(3.0, max(0.5, is_finite($multiplier) ? $multiplier : 1.0));
+        $maxFx = (float) config('ai.pricing.reservation_max_exchange_rate', 500.0);
+
+        return ceil($maxCostUsd * $maxMultiplier * $maxFx * 100) / 100;
     }
 
     protected function getOrCreateUsageRow(Tenant $tenant, string $monthKey): AiTenantMonthlyUsage

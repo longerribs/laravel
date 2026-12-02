@@ -1,6 +1,6 @@
 # ELARA AI Billing & Limits
 
-This guide is for workspace administrators who want to understand how ELARA AI usage is counted, what costs are involved, and how to adjust limits for their team.
+This guide is for workspace owners and admins who want to understand how ELARA AI usage is counted, what costs are involved, and how limits are managed for their team.
 
 ---
 
@@ -14,12 +14,22 @@ Stage 1 — Free Tier
   These cost nothing.
 
 Stage 2 — Pay-as-you-go (optional)
-  After the free messages run out, each additional message
-  costs a small amount based on how long the question and
-  answer are. This is added to your monthly invoice.
+  After the free messages run out, each additional completed
+  answer costs a small amount based on the actual tokens used.
+  This is added to your monthly invoice.
 ```
 
-Both stages reset on the **first day of every month**.
+Both stages reset at the start of each calendar month. The billing month follows **UTC**, so the reset happens at the same moment for every workspace regardless of local time.
+
+### Only Completed Answers Are Charged
+
+ELARA reserves room for a request before it starts, then confirms the charge only after a complete answer is generated.
+
+- **Completed answer** → uses one free message, or is added to metered usage.
+- **Provider error, timeout, or interrupted stream** → the reservation is released and **nothing is charged**.
+- **Partial answer** → removed from the conversation and not charged.
+
+This prevents a dropped connection or failed request from using up your allowance.
 
 ---
 
@@ -30,30 +40,39 @@ By default, every workspace receives **20 free messages per month**. This is eno
 - Free messages are shared across all users in your workspace.
 - If two staff members both send messages in the same month, they draw from the same 20-message pool.
 - Once all 20 are used, the workspace switches to pay-as-you-go — or ELARA pauses until the next month, depending on your settings.
+- Unused free messages do **not** roll over to the next month.
 
-Your administrator can request an increase to the free message count. Contact ALPHACONNECT support to adjust this.
+The 20 free messages are a **monthly allowance**, not a one-time welcome gift. They refresh automatically each month.
+
+Your workspace owner or admin can request an increase to the free message count through ALPHACONNECT support.
 
 ---
 
 ## Pay-as-you-go (Metered Billing)
 
-When pay-as-you-go is enabled, ELARA keeps working after the free tier is exhausted. The cost of each message is calculated based on:
+When pay-as-you-go is enabled, ELARA keeps working after the free tier is exhausted. The cost of each answer is calculated from:
 
-1. **Length of the question** you typed
-2. **Length of ELARA's answer**
-3. The **exchange rate** (USD → KES) at the time of the conversation
+1. **The actual number of tokens in your question**
+2. **The actual number of tokens in ELARA's answer**
+3. **The Gemini model that served the answer**
+4. **The USD → KES exchange rate** at the time of the conversation
 
 The combined cost is tracked in Kenyan Shillings (KES) and appears as a line item on your next ALPHACONNECT platform invoice.
+
+ELARA uses `gemini-2.5-flash-lite` as its primary model and automatically falls back to `gemini-3.5-flash-lite` if the primary is unavailable. The model that actually served the answer determines the rate used for that answer.
 
 ### Typical Cost Range
 
 | Message type | Approximate cost |
 |---|---|
 | Short question + short answer | < KES 0.10 |
-| Detailed question + long answer | KES 0.20 – 0.50 |
-| Complex multi-step explanation | KES 0.50 – 1.50 |
+| Detailed question + detailed answer | KES 0.20 – 0.50 |
+| Long, multi-step explanation | KES 0.50 – 1.50 |
 
-Actual costs vary depending on answer length. Most routine questions cost well under KES 0.50 each.
+Actual costs vary with answer length. Most routine questions cost well under KES 0.50 each.
+
+> [!NOTE]
+> The price multiplier applied to model rates is controlled by ALPHACONNECT. Workspace owners and admins can change the budget and allowance, but not the per-query price.
 
 ---
 
@@ -61,11 +80,28 @@ Actual costs vary depending on answer length. Most routine questions cost well u
 
 To protect against unexpected charges, every workspace has a **monthly spending limit** (budget ceiling). The default is **KES 2,000 per month**.
 
-- When your pay-as-you-go spending reaches this limit, ELARA pauses for the rest of the month.
-- Users see a message: *"Monthly AI spending limit reached. Contact your administrator to increase the budget."*
-- Spending resets on the first of the next month.
+- Before ELARA starts an answer, the system reserves a small maximum amount from the remaining budget.
+- When your metered spending reaches the limit, ELARA pauses for the rest of the month.
+- A reservation is released if the answer fails, so you are not charged for incomplete requests.
+- Spending and reservations reset at the start of the next month.
 
-You can raise or lower this limit at any time — see [Adjusting Your AI Settings](#adjusting-your-ai-settings) below.
+When the limit is reached, users see: *"Monthly AI budget limit reached. Contact your administrator to increase the budget."*
+
+You can raise or lower this limit through ALPHACONNECT support — see [Adjusting Your AI Settings](#adjusting-your-ai-settings) below.
+
+---
+
+## Rate Limits
+
+Rate limits protect the service for everyone and are separate from billing.
+
+| Limit | Default |
+|---|---|
+| Messages per person | 10 per minute |
+| Messages per workspace | 120 per minute |
+| Suggested-question requests | Limited separately |
+
+If a user sends messages too quickly, they see a **"Too many requests"** message and should wait about a minute. Rejected requests do not use a free message and do not add a charge.
 
 ---
 
@@ -79,10 +115,11 @@ The bottom of the ELARA chat widget shows a small status bar:
 
 | What you see | What it means |
 |---|---|
-| **Free · 14 of 20 remaining** | Still on the free tier, 14 messages left |
-| **Metered · KES 23.40 / KES 2,000** | Free tier used up; KES 23.40 spent this month |
-| **⚠ 80% of free tier used** | Getting close to the end of free messages |
-| **⚠ Approaching spending limit** | Pay-as-you-go cost is at 80% of your monthly limit |
+| **Free Plan • 14 questions left** | Still on the free tier, 14 messages left |
+| **14 free queries remaining before metered billing begins** | 80% of the free allowance is used |
+| **Metered usage active • KES 23.40 accrued on cycle** | Free tier used up; KES 23.40 charged this month |
+| **Approaching monthly AI ceiling (KES 1,820 / KES 2,000)** | Metered cost is at 80% of the monthly limit |
+| **Monthly AI budget limit reached (KES 2,000)** | ELARA is paused for the rest of the month |
 
 ### On Your Invoice
 
@@ -91,7 +128,7 @@ At the end of the month, any pay-as-you-go AI charges appear as a separate line:
 ```
 ALPHACONNECT Platform Invoice — November 2026
   Platform License ..................  KES 1,500.00
-  ELARA AI (metered, 45 queries) ...  KES     8.39
+  ELARA AI (metered, 45 answers) ....  KES     8.39
   ───────────────────────────────────────────────
   Total .............................  KES 1,508.39
 ```
@@ -100,15 +137,18 @@ ALPHACONNECT Platform Invoice — November 2026
 
 ## Adjusting Your AI Settings
 
-Workspace administrators can change the following settings:
+AI settings are currently managed for your workspace by ALPHACONNECT support. Only an active workspace **owner** or **admin** can request changes.
 
 | Setting | What it controls | Default |
 |---|---|---|
 | **Free messages per month** | How many free questions your team gets each month | 20 |
 | **Monthly spending limit (KES)** | Maximum pay-as-you-go spend before ELARA pauses | KES 2,000 |
-| **Pay-as-you-go enabled** | Whether ELARA continues after free tier is exhausted | On |
+| **Pay-as-you-go enabled** | Whether ELARA continues after the free tier is exhausted | On |
 
-To change these, go to **Settings → AI Settings** in your workspace (or contact ALPHACONNECT support if you do not see this option).
+To change these, contact ALPHACONNECT support with your workspace name and the setting you want to change.
+
+> [!IMPORTANT]
+> The per-query price multiplier is set by ALPHACONNECT and cannot be changed from the workspace. This keeps invoice pricing consistent for every tenant.
 
 ---
 
@@ -117,22 +157,39 @@ To change these, go to **Settings → AI Settings** in your workspace (or contac
 ### "ELARA stopped responding mid-month"
 
 Your workspace has either:
-- Used all free messages and pay-as-you-go is turned off, **or**
-- Reached the monthly spending limit
 
-Check your current usage in the chat panel. If you need ELARA urgently, an administrator can contact ALPHACONNECT support to review the limit.
+- used all free messages and pay-as-you-go is turned off, **or**
+- reached the monthly spending limit.
+
+Check the status bar in the chat panel. The message tells you which limit was reached. An owner or admin can ask ALPHACONNECT support to raise the budget or enable pay-as-you-go.
+
+### "The message says included credits are exhausted and paid usage is disabled"
+
+All 20 free messages have been used and pay-as-you-go is off. Either enable pay-as-you-go through support, or wait for the next monthly reset.
+
+### "The message says the monthly AI budget has been reached"
+
+The workspace has spent its full monthly limit. Raise the limit through support, or wait until the next month.
+
+### "A user sees 'Too many requests'"
+
+They are sending messages faster than the rate limit allows. Ask them to wait about a minute. No credit or charge is created for a rejected request.
+
+### "An answer stopped halfway"
+
+This is a temporary connection or provider issue. The partial answer is removed and no free message is used. The user can ask again safely.
 
 ### "I want my team to use ELARA more freely"
 
-Ask ALPHACONNECT support to increase your free message count. For heavy usage, enabling pay-as-you-go with a higher spending limit gives your team unlimited access within the budget you set.
+Ask ALPHACONNECT support to increase your free message count. For heavy usage, enabling pay-as-you-go with a higher spending limit gives your team access within the budget you set.
 
 ### "I want to make sure we never get charged"
 
-Turn **pay-as-you-go off** in your AI settings. ELARA will only answer during the free tier and will pause when the free messages run out. No charges will ever appear on your invoice.
+Turn **pay-as-you-go off**. ELARA will only answer during the free tier and will pause when the free messages run out. No AI charges will appear on your invoice.
 
 ### "Usage seems high — was something wrong?"
 
-Each chat message counts as one use of ELARA. If multiple staff members are using the chat at the same time, usage adds up quickly. Check the number of team members active this month and remind them to keep questions focused.
+Only completed answers are counted. Usage adds up quickly when several staff members use ELARA in the same month, and longer answers cost more than short ones. Review the metered total in the chat panel and remind the team to keep questions focused.
 
 ---
 
@@ -141,14 +198,23 @@ Each chat message counts as one use of ELARA. If multiple staff members are usin
 **Does unused free tier roll over to the next month?**
 No. The free messages reset to the full amount every month. Unused messages from one month do not carry forward.
 
+**Do failed or interrupted answers use a free message?**
+No. A free message is used only when ELARA completes an answer. Failed, timed-out, or partial responses release the reservation and are not charged.
+
 **What if I go over the spending limit by accident?**
-The system stops ELARA automatically before the limit is exceeded. You will never be charged more than your set limit without manually raising it first.
+The system reserves budget before each answer and stops ELARA before the limit is exceeded. You will not be charged more than your set limit unless an owner or admin raises it first.
 
 **Is there a way to see who sent which messages?**
-Per-user message breakdown is not currently shown in the UI. The spending total is shown at the workspace level.
+A per-user message breakdown is not currently shown in the UI. The spending total is shown at the workspace level.
 
 **Can I set different limits for different staff members?**
 Not currently. The free tier and spending limit apply to the whole workspace.
+
+**Why did the model change?**
+ELARA uses the most cost-effective Gemini Flash-Lite model available and falls back automatically if it is temporarily unavailable. The rate used for billing is always the model that actually answered.
+
+**How is the KES amount calculated?**
+The token cost in USD is converted using the current exchange rate and the platform price multiplier, then rounded to KES. The invoice shows the total for the month.
 
 ---
 

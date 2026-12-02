@@ -59,9 +59,9 @@ return [
 
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
-        'model' => env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+        'model' => env('GEMINI_MODEL', 'gemini-2.5-flash-lite'),
         'ca_bundle' => env('GEMINI_CA_BUNDLE', env('MPESA_CA_BUNDLE', 'C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt')),
-        'fallback_models' => array_values(array_filter(array_map('trim', explode(',', env('GEMINI_FALLBACK_MODELS', 'gemini-flash-latest,gemini-3.8-flash,gemini-3.5-flash'))))),
+        'fallback_models' => array_values(array_filter(array_map('trim', explode(',', env('GEMINI_FALLBACK_MODELS', 'gemini-3.5-flash-lite'))))),
     ],
 
 ];

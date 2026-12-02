@@ -10,7 +10,7 @@ class GeminiApiKeyTest extends TestCase
     public function test_gemini_api_key_can_answer_a_question(): void
     {
         $apiKey = env('GEMINI_API_KEY');
-        $model = env('GEMINI_MODEL', 'gemini-2.5-flash');
+        $model = env('GEMINI_MODEL', 'gemini-2.5-flash-lite');
 
         $this->assertNotEmpty($apiKey, 'GEMINI_API_KEY is missing.');
 

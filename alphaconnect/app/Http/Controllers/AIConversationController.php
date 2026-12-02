@@ -10,8 +10,15 @@ class AIConversationController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $tenantId = $request->user()->tenant_id;
+
+        if (! $tenantId) {
+            return response()->json(['message' => 'An active tenant is required to access ELARA conversations.'], 409);
+        }
+
         $conversations = AiConversation::query()
             ->where('user_id', $request->user()->id)
+            ->where('tenant_id', $tenantId)
             ->latest('updated_at')
             ->get(['id', 'title', 'updated_at']);
 
@@ -20,12 +27,18 @@ class AIConversationController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $tenantId = $request->user()->tenant_id;
+
+        if (! $tenantId) {
+            return response()->json(['message' => 'An active tenant is required to create an ELARA conversation.'], 409);
+        }
+
         $conversation = AiConversation::create([
-            'tenant_id' => $request->user()->tenant_id,
+            'tenant_id' => $tenantId,
             'user_id' => $request->user()->id,
             'title' => 'New chat',
             'provider' => 'gemini',
-            'model' => config('services.gemini.model', 'gemini-3.5-flash-lite'),
+            'model' => config('services.gemini.model', 'gemini-2.5-flash-lite'),
         ]);
 
         return response()->json([
@@ -37,8 +50,10 @@ class AIConversationController extends Controller
 
     public function show(Request $request, AiConversation $conversation): JsonResponse
     {
-        if ((int) $conversation->user_id !== (int) $request->user()->id) {
-            return response()->json(['message' => 'Unauthorized'], 403);
+        $tenantId = $request->user()->tenant_id;
+
+        if (! $tenantId || (int) $conversation->user_id !== (int) $request->user()->id || (int) $conversation->tenant_id !== $tenantId) {
+            return response()->json(['message' => 'Conversation not found.'], 404);
         }
 
         return response()->json([
@@ -55,8 +70,10 @@ class AIConversationController extends Controller
 
     public function destroy(Request $request, AiConversation $conversation): JsonResponse
     {
-        if ((int) $conversation->user_id !== (int) $request->user()->id) {
-            return response()->json(['message' => 'Unauthorized'], 403);
+        $tenantId = $request->user()->tenant_id;
+
+        if (! $tenantId || (int) $conversation->user_id !== (int) $request->user()->id || (int) $conversation->tenant_id !== $tenantId) {
+            return response()->json(['message' => 'Conversation not found.'], 404);
         }
 
         $conversation->delete();

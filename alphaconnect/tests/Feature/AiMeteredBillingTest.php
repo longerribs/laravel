@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiMessage;
 use App\Models\AiTenantMonthlyUsage;
 use App\Models\PlatformInvoice;
 use App\Models\Tenant;
@@ -45,6 +46,10 @@ class AiMeteredBillingTest extends TestCase
             'completion_tokens' => 200,
             'total_tokens' => 1200,
             'model' => 'gemini-3.5-flash-lite',
+            'completed' => true,
+            'usage_available' => true,
+            'finish_reason' => 'STOP',
+            'error' => null,
         ]);
 
         $this->app->instance(GeminiProvider::class, $mockGemini);
@@ -84,6 +89,92 @@ class AiMeteredBillingTest extends TestCase
             'free_credits_used' => 1,
             'metered_queries_count' => 0,
             'total_cost_kes' => 0.00,
+        ]);
+    }
+
+    public function test_metering_off_chat_uses_visible_tenant_credits_and_blocks_when_exhausted(): void
+    {
+        $tenant = $this->createTenant([
+            'ai_free_tier_credits' => 1,
+            'ai_metered_billing_enabled' => false,
+        ]);
+        $user = User::factory()->create();
+        TenantUser::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $user->id,
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+        session(['active_tenant_id' => $tenant->id]);
+
+        $firstResponse = $this->actingAs($user, 'web')->postJson('/api/ai/chat', [
+            'message' => 'Use the included tenant credit.',
+        ]);
+
+        $firstResponse->assertOk()
+            ->assertJsonPath('billing_status.free_tier.credits_used', 1)
+            ->assertJsonPath('billing_status.free_tier.credits_remaining', 0)
+            ->assertJsonPath('billing_status.metered.enabled', false);
+
+        $this->assertDatabaseHas('ai_tenant_monthly_usage', [
+            'tenant_id' => $tenant->id,
+            'month_key' => now()->format('Y-m'),
+            'free_credits_used' => 1,
+            'metered_queries_count' => 0,
+        ]);
+        $this->assertDatabaseMissing('ai_monthly_usage', ['user_id' => $user->id]);
+
+        $this->postJson('/api/ai/chat', ['message' => 'Paid usage is disabled.'])
+            ->assertStatus(429)
+            ->assertJsonPath('billing_status.free_tier.credits_remaining', 0)
+            ->assertJsonPath('billing_status.metered.enabled', false);
+    }
+
+    public function test_local_fallback_does_not_create_metered_provider_usage(): void
+    {
+        $tenant = $this->createTenant([
+            'ai_free_tier_credits' => 0,
+            'ai_metered_billing_enabled' => true,
+        ]);
+        $user = User::factory()->create();
+        TenantUser::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $user->id,
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+        session(['active_tenant_id' => $tenant->id]);
+
+        $mockGemini = $this->createMock(GeminiProvider::class);
+        $mockGemini->method('generateWithUsage')->willReturn([
+            'text' => 'Local fallback response.',
+            'prompt_tokens' => 20,
+            'completion_tokens' => 10,
+            'total_tokens' => 30,
+            'model' => 'local-fallback',
+            'completed' => false,
+            'usage_available' => false,
+            'finish_reason' => null,
+            'error' => 'provider_unconfigured',
+        ]);
+        $this->app->instance(GeminiProvider::class, $mockGemini);
+
+        $response = $this->actingAs($user, 'web')->postJson('/api/ai/chat', [
+            'message' => 'Test fallback billing.',
+        ]);
+
+        $response->assertStatus(503);
+        $this->assertDatabaseMissing('ai_messages', ['role' => 'assistant']);
+        $this->assertDatabaseHas('ai_tenant_monthly_usage', [
+            'tenant_id' => $tenant->id,
+            'month_key' => now()->format('Y-m'),
+            'free_credits_used' => 0,
+            'metered_queries_count' => 0,
+            'total_cost_kes' => 0.00,
+        ]);
+        $this->assertDatabaseHas('ai_usage_reservations', [
+            'tenant_id' => $tenant->id,
+            'status' => 'released',
         ]);
     }
 
@@ -162,6 +253,7 @@ class AiMeteredBillingTest extends TestCase
         $this->assertEquals(1200, $usage->total_tokens);
         $this->assertGreaterThan(0.00, (float) $usage->total_cost_usd);
         $this->assertGreaterThan(0.00, (float) $usage->total_cost_kes);
+        $this->assertEqualsWithDelta(0.0008, (float) $usage->total_cost_usd, 0.000001);
     }
 
     public function test_chat_blocked_when_tenant_monthly_budget_ceiling_reached(): void
@@ -218,21 +310,66 @@ class AiMeteredBillingTest extends TestCase
 
         $response = $this->actingAs($user, 'web')->patchJson('/api/ai/tenant-settings', [
             'ai_monthly_budget_ceiling_kes' => 3500.00,
-            'ai_pricing_multiplier' => 1.2500,
             'ai_free_tier_credits' => 50,
         ]);
 
         $response->assertOk();
         $response->assertJsonPath('success', true);
         $this->assertEquals(3500.00, (float) $response->json('billing_status.metered.budget_ceiling_kes'));
-        $this->assertEquals(1.25, (float) $response->json('billing_status.pricing.multiplier'));
+        $this->assertEquals(1.0, (float) $response->json('billing_status.pricing.multiplier'));
         $this->assertEquals(50, $response->json('billing_status.free_tier.total_credits'));
 
         $this->assertDatabaseHas('tenants', [
             'id' => $tenant->id,
             'ai_monthly_budget_ceiling_kes' => 3500.00,
-            'ai_pricing_multiplier' => 1.2500,
+            'ai_pricing_multiplier' => 1.0000,
             'ai_free_tier_credits' => 50,
+        ]);
+    }
+
+    public function test_tenant_viewer_cannot_update_settings(): void
+    {
+        $tenant = $this->createTenant();
+        $member = User::factory()->create();
+        TenantUser::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $member->id,
+            'role' => 'viewer',
+            'status' => 'active',
+        ]);
+        session(['active_tenant_id' => $tenant->id]);
+
+        $this->actingAs($member, 'web')->patchJson('/api/ai/tenant-settings', [
+            'ai_free_tier_credits' => 100,
+        ])->assertForbidden();
+
+        $this->assertDatabaseHas('tenants', [
+            'id' => $tenant->id,
+            'ai_free_tier_credits' => 20,
+        ]);
+    }
+
+    public function test_tenant_admin_cannot_change_pricing_multiplier(): void
+    {
+        $tenant = $this->createTenant(['ai_pricing_multiplier' => 1.2500]);
+        $admin = User::factory()->create();
+        TenantUser::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $admin->id,
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+        session(['active_tenant_id' => $tenant->id]);
+
+        $this->actingAs($admin, 'web')->patchJson('/api/ai/tenant-settings', [
+            'ai_pricing_multiplier' => 2.0000,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['ai_pricing_multiplier']);
+
+        $this->assertDatabaseHas('tenants', [
+            'id' => $tenant->id,
+            'ai_free_tier_credits' => 20,
+            'ai_pricing_multiplier' => 1.2500,
         ]);
     }
 
