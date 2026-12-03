@@ -263,6 +263,9 @@ class AiMeteredBillingService
             $usage->total_tokens += $promptTokens + $completionTokens;
             $usage->total_cost_usd += $costDetails['cost_usd'];
             $usage->total_cost_kes += $costDetails['cost_kes'];
+            if ($costDetails['cost_kes'] > 0) {
+                $usage->is_invoiced = false;
+            }
             $usage->save();
             $lockedReservation->update(['status' => AiUsageReservation::STATUS_COMPLETED]);
 

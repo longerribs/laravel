@@ -1,24 +1,47 @@
-# AI Assistant Quota and Message Retention
+# AI Assistant Usage, Billing Controls, and Message Retention
 
-**Status:** Implemented
+**Status:** Implemented (tenant reservation/billing slice, 2026-12-02)
 
 ## Scope
 
-The AI chat endpoints enforce a monthly message quota per authenticated user. They also support scheduled pruning of old AI message content. This reference covers those controls; it does not describe the AI provider's availability, model quality, or a tenant-wide quota.
+This reference covers ELARA AI request limits, tenant usage accounting, provider-result validation, and scheduled pruning of old AI messages. It does not describe AI provider availability, model quality, or end-user pricing policy.
 
-## Monthly message quota
+## Tenant usage and billing model
 
-`POST /api/ai/chat` and `POST /api/ai/chat/stream` both use `AiMessageQuotaService` before recording a user message or calling the AI service.
+Both `POST /api/ai/chat` and `POST /api/ai/chat/stream` require an active tenant. A request without one is rejected with HTTP `409`.
 
-- Default limit: 20 user messages per calendar month.
-- Configuration: `AI_MONTHLY_MESSAGE_LIMIT`, mapped by `config/ai.php` as `ai.monthly_message_limit`.
-- The service keys usage by `user_id` and `YYYY-MM` in `ai_monthly_usage`; each user's count resets with the next calendar month.
-- Usage is incremented transactionally with the user message insert. The usage row is locked while checking/updating the count.
-- Existing user messages in the current month are counted when the usage row is first initialized, so the first post-deployment request does not grant an extra month of quota.
-- When the limit is reached, chat returns HTTP `429` with the configured limit and reset timestamp. No user message is inserted for the rejected request.
-- Assistant replies do not consume quota.
+- Usage is shared by the tenant and keyed by `(tenant_id, month_key)` in `ai_tenant_monthly_usage`.
+- The default allowance is 20 free credits per UTC calendar month, controlled by `tenants.ai_free_tier_credits`.
+- The metered flag only decides whether paid usage is allowed after the shared free credits are exhausted. Free usage is recorded regardless of the flag.
+- `AiMeteredBillingService::reserve()` creates a pending row in `ai_usage_reservations` before provider work. Pending reservations serialize concurrent requests and prevent overspending.
+- `finalize()` confirms the charge only after a completed provider response with numeric usage metadata. `release()` cancels the reservation when generation fails or is incomplete.
+- Pending reservations expire after 10 minutes and are ignored in new budget checks.
+- The monthly budget defaults to KES 2,000 (`tenants.ai_monthly_budget_ceiling_kes`). Pending metered reservations count toward the ceiling.
+- The pricing multiplier is clamped to `0.5–3.0` in the cost service and is platform-controlled. The tenant settings endpoint rejects `ai_pricing_multiplier`.
 
-The `ai_monthly_usage` table has a unique `(user_id, month_key)` key and cascades with user deletion. Its migration also adds an index on `ai_messages.created_at` for retention queries. These are application schema migrations; they are applied during deployment, not in response to chat requests.
+Only completed provider-backed answers consume a free credit or create metered cost. Provider errors, incomplete streams, `local-fallback`, and `unavailable` results do not.
+
+## Authorization and request limits
+
+- Conversation list, show, delete, and chat reuse are scoped by both the authenticated user and the active tenant. Foreign conversations return `404`.
+- `PATCH /api/ai/tenant-settings` requires an active `owner` or `admin` membership for the resolved tenant.
+- Named rate limits are registered in `AppServiceProvider` and applied in `routes/api.php`:
+  - `ai-chat`: 10 requests per minute per user and 120 per minute per tenant.
+  - `ai-suggestions`: 5 requests per minute per user and 60 per minute per tenant.
+- Limits are configurable through `AI_CHAT_RATE_LIMIT_PER_MINUTE`, `AI_CHAT_TENANT_RATE_LIMIT_PER_MINUTE`, `AI_SUGGESTIONS_RATE_LIMIT_PER_MINUTE`, and `AI_SUGGESTIONS_TENANT_RATE_LIMIT_PER_MINUTE`.
+- Chat messages are validated to a maximum of 1,000 characters.
+
+## Provider results and streaming
+
+`GeminiProvider` returns structured result data, including text, serving model, prompt/completion/total tokens, completion state, usage availability, and finish reason.
+
+- Primary model: `gemini-2.5-flash-lite`.
+- Fallback model: `gemini-3.5-flash-lite`.
+- The fallback is used only before any answer text is committed. A stream never switches models after partial output.
+- Streamed usage is taken from provider `usageMetadata`; the controller no longer estimates billing from character counts.
+- A stream is finalized only when it reports a completed `STOP` response with numeric usage metadata.
+- Incomplete or failed streams emit an `error` event, release the reservation, and do not persist an assistant message. The partial bubble is removed by the widget.
+- Assistant metadata records the model that actually served the answer.
 
 ## Message retention
 
@@ -34,18 +57,21 @@ Before enabling the scheduler in another environment, confirm the scheduler itse
 
 ## Implementation and tests
 
-- `app/Http/Controllers/AIController.php` validates the request, checks conversation ownership, reserves monthly quota, and only then performs chat/stream generation.
-- `app/Services/AI/AiMessageQuotaService.php` performs the monthly count and atomic reservation.
-- `database/migrations/2026_11_15_000001_create_ai_monthly_usage_table.php` creates quota storage and the retention index.
+- `app/Http/Controllers/AIController.php` validates requests, resolves the active tenant, reserves usage, verifies completed provider usage, and finalizes persistence transactionally.
+- `app/Http/Controllers/AIConversationController.php` enforces tenant and user scoping for conversation access.
+- `app/Services/AI/AiMeteredBillingService.php` implements reservation, release, finalization, cost calculation, and billing status.
+- `app/Models/AiUsageReservation.php` and `database/migrations/2026_12_02_000001_create_ai_billing_reservations_and_audits_tables.php` add reservation and audit storage.
+- `app/Services/AI/GeminiProvider.php` handles model order, streaming, usage metadata, and completion state.
+- `app/Providers/AppServiceProvider.php` registers the chat and suggestion rate limiters.
+- `config/ai.php` and `config/services.php` contain model rates, limits, and model defaults.
 - `app/Console/Commands/PruneAiMessages.php` implements dry-run and chunked deletion.
-- `config/ai.php` contains the defaults and environment-variable mappings.
 - `routes/console.php` registers daily pruning.
-- `tests/Feature/AiAssistantTest.php` covers quota enforcement for both endpoints, counting existing current-month user messages, and message pruning behavior.
+- Feature and unit tests cover tenant isolation, reservation behavior, provider completion, rate limits, model attribution, and pruning.
 
-## Limits and operational notes
+## Operational notes
 
-- The quota is per user, not shared across a tenant; there is no tenant-level cap or administrator quota UI in this implementation.
-- The quota is based on accepted user-message records, not tokens, provider cost, assistant response length, or successful provider response. A provider failure after the user message is stored still consumes the message allowance.
-- Pruning message rows does not currently decrement or rebuild `ai_monthly_usage`; quota accounting is intended to remain separate from content retention for the current month.
-- Conversation metadata and titles remain after their messages are pruned. If conversation-level retention or deletion is required, define that policy separately.
-- The monthly usage row is keyed by user, not tenant. User memberships or tenant switches do not reset that user's quota.
+- The legacy `AiMessageQuotaService` and `ai_monthly_usage` table are no longer used by the active chat controller. Confirm no reporting dependency before removing them.
+- Production concurrency behavior of the reservation ledger should be validated with controlled simultaneous requests.
+- The billing month is UTC-based. Do not derive the ledger month from a tenant-local display timezone.
+- `getBillingStatus()` creates an empty usage row for the current month. This does not imply usage or reset a previous month.
+- Pruning message rows does not rebuild usage accounting. Retention and billing remain separate concerns.

@@ -60,11 +60,13 @@ Before the trial ends, review the **Platform Billing** page and any pending invo
 To renew:
 
 1. Open **Platform Billing**.
-2. Review the pending invoice and service period.
+2. Review the pending invoice, service period, and the exact total amount.
 3. Select **Pay and renew licence**.
 4. Choose the available payment method and enter the required phone number.
 5. Approve the payment prompt on your phone.
 6. Wait for the confirmation on screen before closing the page.
+
+Pay the exact total shown. A different amount, such as a partial payment, cannot be matched to the invoice automatically and will be marked as failed. If the invoice includes ELARA AI charges, the total already includes them.
 
 A receipt can be viewed or printed from the billing page. Older invoices are available under **Platform Invoices**.
 

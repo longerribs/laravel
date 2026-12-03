@@ -15,7 +15,8 @@ The files in this section are planning artifacts, prompts, research, or design n
 - [APIs to use](apis%20to%20use.md)
 - [Fast-path, cron, and manual connect notes](fastpathcron%20and%20button.md)
 - [Fast-path implementation prompt](FASTPATH_CRON_MANUAL_CONNECT_IMPLEMENTATION_PROMPT.md)
-- [ELARA AI notes](ELARA%20AI.md)
+- [ELARA AI correctness and cost-control plan](../08-decisions/elara_ai_correctness_cost_controls_and_experience_plan.md)
+- [ELARA AI Gemini model update plan](../08-decisions/elara_ai_gemini_model_update_plan.md)
 - [Implementation scratch notes](toimplement.md)
 - [Project and stack notes](projectdoc.md)
 

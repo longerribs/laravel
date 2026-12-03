@@ -204,8 +204,8 @@ The current form uses the existing guest layout and shared controls, but has not
    - Preserve all relevant metadata such as method, route, status code, tenant, API key ID, and IP.
 
 10. Developer documentation
-   - Build a developer portal with base URL, auth guide, sample cURL, PHP, and JavaScript examples, and webhook docs.
-   - Do not create a separate UI library dependency unless the project truly requires it.
+    - Build a developer portal with base URL, auth guide, sample cURL, PHP, and JavaScript examples, and webhook docs.
+    - Do not create a separate UI library dependency unless the project truly requires it.
 
 ### D. Database Gap Analysis
 
@@ -381,273 +381,23 @@ Revocation failures (such as temporary FreeRADIUS connection timeouts) are track
 
 ---
 
-## P0: Correctness and Reconciliation (Remaining Work)
+## ELARA AI Invoice-Cycle Reconciliation (2026-12-03)
 
-### 6. Replace subscriber-profile sample telemetry with verified data
-**Status: Partial. Review decision: Modify Recommendation.**  
-`CustomerRepository` supplies fixed sample payment, data-use, peak-hour, and session records, plus synthetic spend/MAC/last-seen defaults. The profile also derives online status from account/subscription state when live sessions are absent. PPPoE usage aggregation exists, but these values do not establish real customer telemetry.
+**Status:** Implemented locally; production reconciliation and migration rollout remain outstanding.
 
-- **Current Gaps Identified:**
-  1. `CustomerRepository.php` still returns synthetic data usage / sample spend defaults when radacct or payment records are unlinked.
-  2. `SubscriberProfileOverhaulTest::it_dispatches_an_sms_and_records_it` returned HTTP 422 because the test tenant had 0 SMS wallet units; test fixtures must seed `SmsWallet` credits or mock the wallet check.
-- **Implementation Required:**
-  1. Remove synthetic values from real subscriber profiles; retain fixtures strictly behind an explicit `APP_DEMO_MODE=true` toggle.
-  2. Return explicit empty (`null` or `0`) and unavailable states. Derive online status strictly from live session evidence (`ActiveSessionsController` correlation).
-  3. Populate usage from tenant-scoped FreeRADIUS `radacct` records (`SUM(acctinputoctets + acctoutputoctets)`) and spend from authoritative `payments` ledger rows.
-- **Acceptance checks:** Tests prove profile metrics are calculated from persisted records, empty accounts show zero/empty states rather than demo values, missing RADIUS connectivity is not rendered as zero usage, tenant isolation holds, and the chart totals agree with repository aggregates.
+- Incremental allocations now use invoice-item history and legacy month metadata, invoice pending snapshots remain immutable, and tenant locking/one-cycle uniqueness protect cycle generation.
+- The migration `2026_12_03_000001_add_unique_tenant_platform_invoice_cycle` preflights duplicate tenant/cycle records and throws an actionable error instead of merging or deleting invoices.
+- `ai:reconcile-invoice-allocations` is dry-run-first and `--apply` only links unambiguous tenant/month legacy items.
+- Uncached Gemini-backed suggestions reserve/finalize tenant usage; cache hits remain free. Platform M-Pesa callback settlement validates callback, request, and invoice totals using whole-KES rounding.
+- Invoice list and HTML/PDF output expose allocated ELARA month, tokens/requests, and KES amount.
 
-**Code anchors:** [SubscriberProfile.vue](../../../resources/js/Components/Subscriber/SubscriberProfile.vue), [CustomerRepository.php](../../../app/Modules/Customers/Repositories/CustomerRepository.php), [PPPoESessionRepository.php](../../../app/Repositories/PPPoESessionRepository.php), [SubscriberProfileOverhaulTest.php](../../../tests/Feature/SubscriberProfileOverhaulTest.php).
+**Verification:** A focused metered-billing test and frontend build passed in the current workspace. The latest full focused suite was not rerun as requested. The 2026-12-03 uniqueness migration is present locally but not confirmed applied to runtime `alphaconnect`.
 
-### 7. Make PPPoE lifecycle transitions and churn classification consistent
-**Status: Partial. Review decision: Modify Recommendation.**  
-The daily `pppoe:lifecycle-tick`, D-5/D-3/D-1 and expiry-stage messages, lifecycle columns, customer scoping, dry-run, analytics at-risk fields, and 7/90-day tenant settings are implemented.
+**Production rollout outstanding:** Back up the database; run the reconciliation command in dry-run mode; review every ambiguous/unmatched/duplicate-cycle record; resolve duplicates according to accounting policy; optionally apply safe legacy links; run `php artisan migrate --force`; re-run reconciliation; verify the unique index and migration ledger; and test exact/under/over/missing/duplicate M-Pesa callbacks without production processing.
 
-- **Additional live-path evidence (2026-10-26):** Ran the existing command scoped to one synthetic tenant-16 PPPoE customer with an expired subscription. TalkSasa accepted one grace-period SMS (HTTP 202); the subscription transitioned to `expired` and `lifecycle_sms_sent['grace']` was persisted. This validates that specific live path only; it does not close the transient-provider retry, Day-8 service suspension, churn-boundary, or zero-grace gaps below. Provider acceptance is not handset-delivery confirmation.
+Canonical procedure: [ELARA AI Invoice-Cycle Reconciliation Plan](elara_ai_invoice_cycle_reconciliation_plan.md).
 
-- **Current Gaps Identified:**
-  1. **Transient Provider Failure Flag Pollution:** In `PppoeLifecycleTest > provider rejection does not mark lifecycle sms as sent`, when TalkSasa encounters a transient 5xx/timeout or pending state, `subscription.lifecycle_sms_sent['d_minus_5']` is prematurely set. The lifecycle event is marked sent even though provider acceptance was not established.
-  2. **Decoupled Service Suspension:** Day-8 processing changes `Customer.status` but not the linked `NetworkService.status`. Because `NetworkService` is unchanged, `NetworkServiceObserver` never fires to queue the FreeRADIUS suspension job.
-  3. **Churn Query Boundaries:** Churn/at-risk predicates can match any historical subscription rather than requiring the latest relevant uncancelled subscription.
-  4. **Zero-Grace Semantics:** `pppoe_grace_days = 0` skips day-zero suspension.
-- **Implementation Required:**
-  1. Connect day-8 transitions to the existing tenant-scoped PPPoE service suspension flow so `NetworkServiceObserver` queues the RADIUS suspension job.
-  2. Distinguish notification intent, outbox queue creation, provider acceptance (HTTP 200/202), and final DLR delivery. Only mark lifecycle state flags upon successful provider acceptance.
-  3. Base churn calculations strictly on the latest relevant subscription and enforce inclusive 90-day boundaries.
-- **Acceptance checks:** Feature tests cover a linked PPPoE `NetworkService` transition and suspend job, tenant isolation, queue/provision failure reporting, multiple subscriptions with an older expiry and newer renewal, exactly-at-90-day classification, zero-grace expiry, and transient provider failure followed by retry without falsely marking the event sent.
-
-**Code anchors:** [PppoeLifecycleTick.php](../../../app/Console/Commands/PppoeLifecycleTick.php), [CustomerChurnService.php](../../../app/Services/Analytics/CustomerChurnService.php), [NetworkServiceObserver.php](../../../app/Observers/NetworkServiceObserver.php), [PPPoESubscriberRepository.php](../../../app/Repositories/PPPoESubscriberRepository.php), [SmsSendService.php](../../../app/Modules/Outreach/Services/SmsSendService.php), [PppoeLifecycleTest.php](../../../tests/Feature/PppoeLifecycleTest.php).
-
----
-
-## P1: Operational Reliability (Remaining Work)
-
-### 8. Add scheduled router health checks
-**Status: Missing. Review decision: Implement.**  
-Router inventory and `last_seen_at` exist in `routers` table, but no scheduled probe exists in `app/Console/Commands` or `routes/console.php` that actively contacts RouterOS to evaluate reachability, system health, and latency.
-
-- **Implementation:**
-  1. Create `RouterHealthCheckCommand` (`php artisan router:health-check`) scheduled every 5 minutes in `routes/console.php`.
-  2. Use `RouterOsClientFactory` with bounded timeouts (3â€“5s per device) to execute `/system/resource/print` or `/ping`.
-  3. Update `routers.last_seen_at`, `routers.cpu_load`, `routers.uptime`, and reachability status without allowing one unreachable router to hang the batch.
-  4. Emit alert logs when a router transitions from online to offline.
-- **Acceptance checks:** Mock tests cover success, authentication failure, network timeout, disabled router, stale status persistence, and batch continuation. Router credentials must never be leaked into logs or command output.
-
-**Code anchors:** [Router.php](../../../app/Models/Router.php), [RouterOsClientFactory.php](../../../app/Services/RouterOs/RouterOsClientFactory.php), [console.php](../../../routes/console.php).
-
-### 9. Finish missed M-Pesa STK callback reconciliation
-**Status: Partial. Review decision: Implement.**  
-STK Push and provider query `DarajaClient::queryStkPush()` exist. `ReconcileHotspotAccess::handle()` Section 3 documents a feature flag `ENABLE_STK_RECONCILE=true`, but its scheduled query loop is currently an unexecuted stub (`STK Query reconciliation (ENABLE_STK_RECONCILE) - not yet implemented`).
-
-- **Implementation:**
-  1. In `ReconcileHotspotAccess.php` (or a dedicated `hotspot:reconcile-stk` command), query `hotspot_accesses` and `trans_actions_ke` where status is `pending` or `submitted` with a `checkout_request_id` older than 3 minutes but newer than 60 minutes.
-  2. Query Safaricom via `DarajaClient::queryStkPush($checkoutRequestId)`.
-  3. If Daraja reports `ResultCode == 0` (Successful), route payload into `PaymentCallbackProcessor` for idempotent activation and receipt recording.
-  4. If Daraja reports non-zero error or cancellation, mark transaction `failed`.
-  5. Enforce exponential backoff and maximum retry attempts (e.g. 3 attempts) to avoid exceeding Daraja query rate limits.
-- **Acceptance checks:** Fake-provider tests cover successful callback query, still-pending backoff, customer cancellation, timeout, duplicate callback idempotency, and access activation without duplicate billing records.
-
-**Code anchors:** [ReconcileHotspotAccess.php](../../../app/Console/Commands/ReconcileHotspotAccess.php), [DarajaClient.php](../../../app/Services/Payments/DarajaClient.php), [PaymentCallbackProcessor.php](../../../app/Services/Payments/PaymentCallbackProcessor.php).
-
-### 10. Connect remaining lifecycle events to operational SMS notifications
-**Status: Partial (Hotspot expiry and selected PPPoE/subscriber-invoice paths exercised; other paths and production end-to-end gaps remain).**  
-The SMS pipeline now prefers the latest active tenant `sms_api_keys` row with `provider='talksasa'` in `SmsSendService`, falling back to the global TalkSasa config only when no tenant key is present. A mocked precedence regression test passed. Live PPPoE grace and subscriber invoice-issued flows were each run once for a synthetic tenant-16 subscriber; both TalkSasa requests received HTTP 202, their idempotency markers were persisted, and each charged 4 wallet units. Invoice preference was restored to its original disabled setting. These prove provider acceptance on those specific routes, not handset delivery or every SMS category.
-
-**Important implementation note:** the codebase does not depend on TalkSasa DLR callbacks to decide whether a message was successfully accepted for sending. `SmsSendService::processSmsRequest()` treats the provider HTTP response as the authority: it marks the SMS as `accepted` and debits wallet units when TalkSasa returns a successful payload. `ProcessSmsDlrJob` only posts downstream delivery-status updates and optional audit tracking; it is secondary telemetry, not the primary business gate.
-
-**Credential-source difference requiring follow-up:** `PlatformLicensingService::sendInvoiceSms()` uses `TalkSasaSmsService`, which reads the global `services.talksasa.api_key`; it does not use the tenant-key lookup. `sendPaymentConfirmationSms()` does prefer the tenant key and falls back globally. Review whether platform-license invoice reminders should follow the same tenant-key policy. In the live test setup, tenant 16's active TalkSasa key was corrected/synced to the configured global credential, so the live sends could not independently distinguish the two credential sources.
-
-Remaining tasks:
-1. Review `PaymentCallbackProcessor` HotSpot payment SMS: ensure messages do not emit plaintext passwords unnecessarily now that stable usernames and auto-connect cookies exist.
-2. Fix transient provider failure semantics in PPPoE lifecycle SMS (see Item 7).
-3. Optional/secondary follow-up: if the commercial model requires unit refunds after terminal delivery failure, wire DLR status into the wallet/refund layer â€” but keep the provider HTTP response as the acceptance gate and retry trigger.
-4. Verify platform-license invoice reminder credential policy and test invoice reminders and payment confirmations independently.
-
-**Code anchors:** [HotspotExpirySmsService.php](../../../app/Services/Hotspot/HotspotExpirySmsService.php), [PaymentCallbackProcessor.php](../../../app/Services/Payments/PaymentCallbackProcessor.php), [PppoeLifecycleTick.php](../../../app/Console/Commands/PppoeLifecycleTick.php), [SmsSendService.php](../../../app/Modules/Outreach/Services/SmsSendService.php), [ProcessSmsDlrJob.php](../../../app/Jobs/ProcessSmsDlrJob.php).
-
-### 10.1 SMS retry and failure policy — important gaps (2026-11-30)
-
-**Status: Gaps confirmed. Review decision: Implement.** Retries currently work only while a request remains `pending`: `SmsSendService::processSmsRequest()` logs each attempt to `sms_attempts`, keeps retryable failures pending, and marks the request `failed` after 3 attempts or on a 4xx/missing-credential error. The inline fast-path call is attempt 1, so the 3-attempt budget is normally exhausted within roughly 4 minutes of cron retries. The gaps below are about duplicate prevention, retry timing, and terminal-failure handling rather than the basic retry loop.
-
-| # | Gap | Evidence | Impact | Recommended action | Priority |
-|---|---|---|---|---|---|
-| 1 | Overlapping cron runs can double-send | `processPendingSmsRequests()` has no row claim/lock; `Schedule::command('sms:process-pending ...')` has no `withoutOverlapping()` | The same `pending` row can be picked by two runs and sent twice, especially when 30s provider timeouts make a run exceed the 2-minute interval | Add `withoutOverlapping()` to the schedule and claim rows atomically (status transition or `lockForUpdate`/`SELECT ... FOR UPDATE SKIP LOCKED`) | High |
-| 2 | No backoff or `next_attempt_at` | `processPendingSmsRequests()` selects oldest `pending` rows with no time gate | A transient provider outage longer than ~4 minutes permanently fails the message | Add `next_attempt_at` with exponential backoff and a configurable maximum attempt count | High |
-| 3 | Ambiguous 2xx responses are retried | `processSmsRequest()` treats a successful HTTP response with an unrecognized JSON shape as rejection | Provider may have accepted the SMS, but it stays `pending` and is sent again — duplicate recipient messages and possible double provider charges | Require an idempotency/reference key; reconcile ambiguous responses before retrying, or mark them for manual review | High |
-| 4 | DLR failure is terminal and unrefunded | `ProcessSmsDlrJob` sets `status = failed` on a failed DLR but does not call the refund path and does not retry | Accepted-then-failed messages leave reserved units debited with no recovery path | Define policy: refund on terminal DLR failure and/or alert the tenant; keep the provider HTTP response as the acceptance gate | Medium |
-| 5 | No failure alerting or dead-letter workflow | Only `Log::error`/`Log::warning` and the `sms_requests.status` column record terminal failures | Operators discover failed messages late, and there is no audited manual retry | Add failure metrics/alerting and an operator-visible retry or dead-letter path | Medium |
-| 6 | `SendSmsJob` retry settings are dead code | `SendSmsJob` declares `$tries = 3` and `$backoff = 5`, but nothing dispatches it; cron is the only retry path | Misleading operational assumptions about queue-based retries | Remove the unused job or wire it into the send path and document the single retry authority | Low |
-| 7 | Pending query does not filter by attempt count | `processPendingSmsRequests()` filters only on `status = 'pending'` | A legacy/inconsistent row with 3+ attempts receives one extra send before failing | Filter `attempts < max_attempts` or reconcile inconsistent rows | Low |
-| 8 | `sendSingle()` reports success while still pending | It returns `success = true` when `status` is `pending` ("submitted for processing") | Callers and UI may claim delivery before provider acceptance | Return a distinct `queued`/`pending` result and reserve `success` for `accepted`/`completed` | Low |
-
-**Implementation notes**
-
-1. Make the retry policy configurable (`SMS_MAX_ATTEMPTS`, backoff base/cap) instead of hardcoding `>= 3` in `SmsSendService`.
-2. Keep wallet integrity unchanged: reserve once at creation, debit once on acceptance, refund once on terminal failure. The DLR path must not double-refund.
-3. Treat the provider HTTP response as the acceptance gate (as documented in Item 10) and DLR as delivery telemetry; a DLR failure should not silently re-send.
-4. Add regression tests for concurrent workers, backoff timing, ambiguous 2xx responses, attempt-cap enforcement, and DLR failure refund/alert behavior.
-
-**Acceptance checks:** Two concurrent `sms:process-pending` runs never send the same request twice; a retryable failure waits for its backoff window; a request is permanently failed only after the configured attempt cap; an ambiguous provider response does not produce a duplicate SMS; a failed DLR applies the documented refund/alert policy; wallet totals reconcile across reserve, debit, and refund paths.
-
-**Code anchors:** [SmsSendService.php](../../../app/Modules/Outreach/Services/SmsSendService.php), [ProcessPendingSms.php](../../../app/Console/Commands/ProcessPendingSms.php), [SendSmsJob.php](../../../app/Jobs/SendSmsJob.php), [ProcessSmsDlrJob.php](../../../app/Jobs/ProcessSmsDlrJob.php), [console.php](../../../routes/console.php), [console-commands.md](../06-operations/console-commands.md).
-
-### 11. Add auditable router bundle deployment and managed walled gardens
-**Status: Partial. Review decision: Modify Recommendation.**  
-Site-specific servlet generation and ZIP download are available; automated router transport (uploading via FTP/SFTP/API) and deployment verification were not found. Managed walled-garden configuration is a separate router-provisioning feature, not a prerequisite for bundle transport.
-
-- **Implementation:**
-  1. Implement staged upload with integrity checks and operator-initiated deploy action.
-  2. Scope managed walled-garden entries with tenant/site authorization, regex domain validation, and least-privilege defaults.
-- **Acceptance checks:** Tests cover tenant/site authorization, upload failure, checksum mismatch, and idempotent domain add/remove.
-
-**Code anchors:** [HotspotBundleGenerator.php](../../../app/Services/RouterOs/HotspotBundleGenerator.php), [HotspotSiteController.php](../../../app/Http/Controllers/HotspotSiteController.php), [Deploy Hotspot Bundle.md](../06-operations/Deploy%20Hotspot%20Bundle.md).
-
----
-
-## P2: Product Scope Candidates
-
-### 12. Tenant-specific payment gateway administration
-**Review decision: Needs Verification.** Daraja currently relies on application-level service configuration (`services.daraja`). Confirm whether multi-tenant reseller billing requires tenants to bring their own Paybill/Consumer Key credentials. If approved, add tenant-scoped encrypted credentials, role-gated editing, and credential health tests.
-
-### 13. Direct M-Pesa C2B collection
-**Review decision: Needs Verification.** Current verified payment flow is STK Push (Lipa na M-Pesa Online). Direct Paybill / Till C2B validation and confirmation webhook endpoints are not yet implemented. If scheduled, add C2B validation/confirmation controllers, account-number matching, and an unmatched payments resolution queue.
-
-### 14. Voucher operations and access-resume diagnostics
-**Review decision: Modify Recommendation.** Voucher list shows redemption status, phone, and time, but generation currently creates one voucher per request. Add batch generation (e.g. generate 50/100 vouchers with single click), print-ready A4 voucher sheet rendering, and tenant-scoped CSV export.
-
----
-
-## Codebase Health & Test Suite Audit (October 25, 2026)
-
-A full automated test execution was conducted across 22+ feature test suites.  
-**Result:** 136 passed, 10 failed (687 assertions).
-
-### Passing High-Value Test Suites
-- âœ… `PppoeLiveSessionTerminationTest` (10/10 passed) â€” live RouterOS session query, NAS validation, atomic disconnect.
-- âœ… `ActiveSessionsVisibilityTest` (5/5 passed) â€” live session vs offline entitlement separation, null telemetry.
-- âœ… `HotspotAccessExpiryTest` (7/7 passed) â€” boundary expiry, FreeRADIUS deactivation retry, tenant scoping.
-- âœ… `StableHotspotIdentityTest` (4/4 passed) â€” stable memorable username generation, dual-key reconnect, multi-purchase credential stability.
-- âœ… `HotspotExpirySmsTest` (2/2 passed) â€” TalkSasa expiry notification, wallet deduction, idempotency.
-- âœ… `OutreachSmsTest` (14/14 passed) â€” pricing calculation, atomic wallet reserve/debit/refund, tenant API auth.
-- âœ… `HotspotPaymentTest` (6/6 passed) â€” STK push initiation, Daraja callback activation, duplicate receipt rejection.
-- âœ… `InvoiceSmsNotificationTest` (7/7 passed) â€” overdue invoice detection, customer onboarding invoice notifications.
-- âœ… `AnalyticsChurnAndActivityTest` (6/6 passed) â€” 60-day inactivity, grace-period separation, strict tenant isolation.
-- âœ… `PackageAndPortalOverhaulTest` (passed) â€” package metric auto-tags, TV device MAC validation, portal themes.
-
-### Gap Analysis: Detailed Breakdown of Failing Tests
-1. **`PppoeLifecycleTest > provider rejection does not mark lifecycle sms as sent`**
-   - *Failure:* Assertion failed asserting that boolean `lifecycle_sms_sent['d_minus_5']` is empty.
-   - *Root Cause:* In `PppoeLifecycleTick.php`, the lifecycle event flag was set immediately upon creating the `SmsRequest` rather than confirming provider acceptance.
-   - *Fix:* Check `SmsRequest.status === 'accepted'` before committing the lifecycle milestone flag to the subscription.
-2. **`SubscriberProfileOverhaulTest > it dispatches an sms and records it`**
-   - *Failure:* Expected HTTP 200, received HTTP 422 ("Insufficient SMS credits").
-   - *Root Cause:* Test setup creates a tenant but does not seed `SmsWallet` with available balance units.
-   - *Fix:* Seed `SmsWallet::create(['tenant_id' => $this->tenant->id, 'balance_units' => 50])` in test fixture.
-3. **`PaymentSimulationTest > it walks the success lifecycle... / it models a radius failure...`**
-   - *Failure:* Expected `activation_queued`, received `active`.
-   - *Root Cause:* Payment simulation was upgraded to fast-path inline activation (`~20ms`), bypassing the legacy job queue. The test assertions are checking deprecated intermediate queue states.
-   - *Fix:* Update `PaymentSimulationTest` state loop to match the active fast-path transitions (`pending -> callback_accepted -> payment_completed -> active -> handoff_ready`).
-4. **`DashboardPeriodAndRevenueTest`**
-   - *Failure:* Inertia assertion expects `revenueCharts.today/week/month/year`.
-   - *Root Cause:* Dashboard revenue chart prop structure was refactored in the dashboard controller.
-   - *Fix:* Update test assertions to match the current dashboard KPI payload schema.
-5. **`ExampleTest`**
-   - *Failure:* GET `/` returns HTTP 302 (redirect to login) instead of HTTP 200.
-   - *Root Cause:* Default Laravel example test expects public landing page; AlphaConnect gates `/` behind authentication.
-   - *Fix:* Assert redirect to `/login` or authenticate prior to request.
-
-### Additional live SMS verification (October 26, 2026)
-- Ran the tenant-scoped PPPoE lifecycle command for one synthetic subscriber and called the existing subscriber invoice-issued notification service once. Both requests were persisted in the real `alphaconnect` database and accepted by TalkSasa (HTTP 202); no payment was initiated. Each request debited 4 SMS units. The synthetic records remain for audit.
-- The production app database received the two HotSpot expiry-marker migrations. Migration status was compared with `alphaconnect_testing`; both databases report all repository migrations applied. A dry-run reconciler check was used because eight tenant-16 sessions were eligible and a live run could have sent additional messages.
-- These checks are narrow per-path evidence, not a comprehensive live SMS suite. Mocked tests remain necessary for deterministic failure/idempotency cases; production acceptance does not confirm handset delivery.
-
----
-
-## Prioritized Delivery Order
-
-1. [x] **PPPoE live disconnect & unified live session visibility** (Completed).
-2. [x] **HotSpot access expiry & FreeRADIUS credential revocation cron** (Completed).
-3. [x] **Stable Hotspot customer username & dual-key reconnection** (Completed).
-4. [x] **Hotspot session expiry SMS notification** (Completed).
-5. [ ] **Resolve test suite friction & PPPoE lifecycle SMS retry correctness**:
-   - Fix `PppoeLifecycleTick` transient retry flag semantics.
-   - Seed `SmsWallet` in `SubscriberProfileOverhaulTest` and align `PaymentSimulationTest` with fast-path states.
-6. [ ] **Connect Day-8 PPPoE customer suspension to `NetworkService` transition** (triggers RADIUS suspend job).
-7. [ ] **Replace subscriber-profile sample telemetry with verified FreeRADIUS `radacct` data** and real payment spend.
-8. [ ] **Apply the same cache-first dashboard pattern to Analytics after it is finished and verified**
-   - Add file/JSON cache in front of expensive analytics aggregation queries.
-   - Keep the page server-rendered through Laravel + Inertia.
-   - Use tenant-scoped invalidation on analytics data changes.
-   - Validate page correctness before enabling caching in production.
-9. [ ] **Apply the same cache-first dashboard pattern to Insights after it is finished and verified**
-   - Cache large KPI, revenue, network telemetry, and router performance payloads.
-   - Keep stale-grace behavior bounded and explicit.
-   - Invalidate on payment, invoice, customer, router, and target updates.
-   - Confirm payload compatibility and query reduction before production rollout.
-10. [ ] **Apply the same cache-first pattern to any other report-heavy admin page after profiling and final verification**
-   - Use only after the page is completed and tested.
-   - Validate that the workload is read-heavy and aggregate-heavy before caching.
-   - Keep invalidation tied to business mutations, not time-only expiry.
-11. [x] **Implement scheduled router health checks** (`router:health-check` running every 5 minutes).
-12. [ ] **Implement missed M-Pesa STK callback reconciliation** (`ReconcileHotspotAccess` Part 3).
-13. [ ] **Voucher operations expansion** (Batch generation & printable sheet/CSV export).
-
----
-
-## Router & NAS Management Module (2026-11-27)
-
-**Status:** Core Architecture & High-Performance UI Implemented; Server-Side Tunnel Concentrator and Automated Polling Cron remain for field deployment.
-
-### 1. Implemented Features & Verified Milestones
-
-* **Virtual Router & Hardware Simulation Lab (`SimulatedRouterOsDriver`):**
-  - Full in-memory RouterOS v7 simulation engine implementing `RouterOsDriverInterface`.
-  - Mocks `/system/resource`, `/system/identity`, `/interface`, `/ppp/active`, `/ip/hotspot/active`, and `/interface/sstp-client`.
-  - Allows 100% of the UI, wizard, telemetry sparklines, and tests to execute without physical hardware.
-* **Lean Database Schema & Zero $N+1$ Table Optimization:**
-  - Consolidated hardware metadata, encrypted credentials, typed JSON configs (`services_config`, `interfaces_config`, `telemetry_live`), and token hashes into an enhanced `routers` table.
-  - Added single-query conditional aggregation for header metrics (`online`, `offline`, `pending`, `tunnel_connected`, `radius_active`).
-  - Added batch-grouped queries for active subscribers (`network_services`) and MTD revenue (`trans_actions_ke`).
-  - Created lean `router_events` audit trail table with `(router_id, created_at)` composite index.
-* **Bespoke Frontend Views (Matching Visual References):**
-  - **`Routers.vue` (`routers.png` & `routerstab.png`):** Header metrics pill, gold `+ Add Router` CTA, `Routers` / `Payments` tabs, hardware cards with 5-metric grid (`LIVE`, `CPU`, `RAM`, `UPTIME`, `UPLINK`), status pills row (`HOTSPOT`, `PPPoE`, `ALERTS`), and 3-dots action dropdown.
-  - **`RouterDetail.vue` (`routers2.png` & `routers3.png`):** Meta subheader row, 6 top summary KPI cards, live sparkline gauges (CPU load, Memory, PPPoE online, Hotspot live, Uptime), diagnostic waveform cards, and 100/100 circular radial health score gauge.
-  - **`RouterCreate.vue`:** 6-step guided onboarding wizard with model presets and visual interface-to-bridge port mapping.
-* **Dynamic .rsc Provisioning Engine & Token Subsystem:**
-  - Parameterized, non-destructive RouterOS v7 scripts with conditional `:if ([:len [...]] = 0)` idempotency guards.
-  - SHA-256 token hashing, 60-minute TTL, single-use tracking, and `Cache-Control: no-store` download endpoints.
-  - Heartbeat (`POST /api/routers/heartbeat`) and script completion (`POST /api/routers/provision/callback`) handlers.
-* **Verification & Test Suite:**
-  - `RouterManagementTest.php` passed with 6 feature tests and 42 assertions covering tenant isolation, token expiry, script syntax, simulated driver responses, and heartbeat telemetry.
-
-### 2. Gap Analysis & Remaining Limits
-
-| Category | Gap / Limitation | Architectural Impact | Current State / Workaround | Recommended Next Step |
-|---|---|---|---|---|
-| **Tunnel Concentrator** | No Linux SSTP server automation on host | RouterOS device-side SSTP client is configured in `.rsc`, but server-side SSTP concentrator (`accel-ppp` or CHR VPS) requires manual setup. | System honestly reports `Tunnel Concentrator: Not configured on host` and uses simulation driver in dev. | Provide automated Dockerized `accel-ppp` or Ansible setup script for Ubuntu/Debian host with IPAM pool allocation. |
-| **Real-time Push** | No WebSocket broadcast on telemetry update | Incoming heartbeats write to `routers.telemetry_live`, but browser UI requires manual refresh or polling to reflect updated sparklines. | Manual refresh button with spin feedback; 20-minute auto-poll indicator. | Dispatch `RouterTelemetryUpdated` event on `private-tenant.{id}.routers` channel via Pusher/Echo. |
-| **Offline Detection** | No active cron worker to mark dead routers offline | If a physical router loses power or WAN uplink, it ceases sending heartbeats. The router remains in its last known state until a query occurs. | Health evaluation runs on-demand during page render and evaluates `last_seen_at > 5m`. | Implement `php artisan router:health-check` running every 2-5 minutes in Laravel Scheduler to auto-mark stale routers `offline` and log an alert. |
-| **Config Drift Diff** | No visual side-by-side diff between desired DB and live `/export` | System tracks desired state in `services_config`, but cannot highlight exact lines changed manually in WinBox. | Downloadable `.rsc` supports full re-import. | Add visual diff modal in `RouterDetail.vue` comparing desired JSON vs. live API `/export` output. |
-| **Mutual TLS (mTLS)** | No automated X.509 Root CA signing pipeline | Uses encrypted passwords and TLS API port 8729, but does not auto-sign unique client certificates per router. | Passwords and secrets are AES-256 encrypted at rest; public CA trust anchors assumed. | Implement `RouterCertificateService` with OpenSSL CA to auto-generate client certs and `.crt` bundle downloads. |
-| **Direct API Hotspot Sync** | Voucher/Profile updates require full re-provisioning | Changes to Hotspot captive portal settings cannot be pushed incrementally over RouterOS API without re-running `.rsc`. | Reprovisioning generates updated token and `.rsc`. | Add a "Sync Hotspot Profile" API action that issues `/ip/hotspot/profile/set` directly via `NativeRouterOsDriver`. |
-
-### 3. Prioritized Next Steps for Router & NAS Management
-
-1. **High: Scheduled Offline Sweeper (`router:health-check`)**
-   - Create console command `App\Console\Commands\CheckRouterHealthCommand`.
-   - Iterate active routers; if `last_seen_at` is older than 5 minutes, transition `status` to `offline`, degrade `health_score`, and emit a `disconnect` audit event in `router_events`.
-   - Register in `routes/console.php` to run `everyFiveMinutes()`.
-2. **High: Real-Time Telemetry WebSockets via Pusher/Echo**
-   - Create event `App\Events\RouterTelemetryUpdated` implementing `ShouldBroadcast`.
-   - Broadcast to `private-tenant.{tenantId}.routers`.
-   - In `Routers.vue` and `RouterDetail.vue`, listen for `.RouterTelemetryUpdated` to update CPU, RAM, and session sparklines in real time without refreshing.
-3. **Medium: Server-Side SSTP Concentrator Deployment Bundle**
-   - Create configuration template and deployment script `scripts/setup_sstp_concentrator.sh` for Linux VPS environments running `accel-ppp`.
-   - Include IP pool definitions (`10.16.6.0/24`), FreeRADIUS authentication integration, and systemd service descriptors.
-4. **Medium: Hotspot & PPPoE Incremental Sync Actions**
-   - Wire the "Sync Hotspot" dropdown action in `Routers.vue` to execute immediate RouterOS API writes (`/ip/hotspot/profile/set`, `/radius/set`) over the private tunnel via `RouterOsClientFactory::makeDriver($router)`.
-5. **Low: Visual Configuration Drift Diff Viewer**
-   - Implement an interactive diff drawer in `RouterDetail.vue` showing a colored diff between desired AlphaConnect parameters and live `/system/resource` or `/ip/hotspot/profile` outputs.
-
+**Code anchors:** [AiMeteredBillingService.php](../../../app/Services/AI/AiMeteredBillingService.php), [PlatformLicensingService.php](../../../app/Services/Licensing/PlatformLicensingService.php), [ReconcileAiInvoiceAllocations.php](../../../app/Console/Commands/ReconcileAiInvoiceAllocations.php), [2026_12_03_000001_add_unique_tenant_platform_invoice_cycle.php](../../../database/migrations/2026_12_03_000001_add_unique_tenant_platform_invoice_cycle.php), [PlatformBillingController.php](../../../app/Http/Controllers/PlatformBillingController.php).
 
 ---
 
@@ -860,9 +610,9 @@ This update is a partial implementation, not closure of the 38-gap backlog. Focu
 
 ---
 
-## ELARA AI — Gemini Model Configuration (2026-12-02)
+## ELARA AI — Gemini Model Configuration (2026-12-03)
 
-> **Status: Implemented.** ELARA uses `gemini-2.5-flash-lite` as primary and only `gemini-3.5-flash-lite` as automatic fallback. This supersedes the earlier model-name/pricing recommendation dated 2026-11-29.
+> **Status: Implemented and active locally.** ELARA uses `gemini-2.5-flash-lite` as primary and only `gemini-3.5-flash-lite` as automatic fallback. This supersedes the earlier model-name/pricing recommendation dated 2026-11-29.
 
 ### Configured Model Chain
 
@@ -871,14 +621,16 @@ This update is a partial implementation, not closure of the 38-gap backlog. Focu
 | `gemini-2.5-flash-lite` | Primary | $0.10 input / $0.40 output |
 | `gemini-3.5-flash-lite` | Sole fallback | $0.30 input / $2.50 output |
 
-Both IDs are stable Gemini Developer API model IDs. Google currently limits 2.5 model access to API projects that have actively used it before, so verify production-key eligibility; otherwise requests fall through to the configured 3.5 Flash-Lite fallback.
+Google may restrict `gemini-2.5-flash-lite` to API projects that have previously used 2.5 access; otherwise the provider should fall through to `gemini-3.5-flash-lite`.
 
 ### Runtime and Billing Behavior
 
-- `config/services.php` and `.env.example` provide the primary and sole fallback; deployment environment variables can override these defaults.
-- Regular and streamed provider calls use the same de-duplicated model order. Streaming reports the model that actually produced content, and chat metadata records that serving model.
-- `config/ai.php` contains Standard paid rates for these two models. Billing looks up the complete model ID as an array key because the IDs contain dots and cannot be safely used as dot-separated config paths.
-- Google's free-tier access and limits are separate from ELARA's tenant free credits and metered billing.
+- Active `.env` and Laravel runtime configuration resolve the primary to `gemini-2.5-flash-lite` and the sole fallback to `gemini-3.5-flash-lite`.
+- `config/services.php`, `.env.example`, `config/ai.php`, provider defaults, conversation defaults, and metered-billing pricing are aligned to these stable model IDs.
+- Regular and streamed provider calls use the same de-duplicated model order.
+- Streaming reports the model that actually produced content, and chat/conversation metadata records the serving model rather than assuming the primary.
+- Billing looks up each serving model in `config/ai.php`; it does not guess a rate from dot-separated config paths.
+- Google's free-tier access and limits remain separate from ELARA's tenant free credits and metered-billing policy.
 
 ### Configuration and Deployment
 
@@ -888,10 +640,46 @@ GEMINI_MODEL=gemini-2.5-flash-lite
 GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite
 ```
 
-Update deployment secrets/environment overrides and refresh Laravel's cached configuration during release. Do not copy model credentials into frontend configuration.
+Before deployment: verify deployment secrets and cached configuration do not retain an older model chain, refresh `php artisan config:cache`, and confirm the configured API key can use or reach the primary/fallback models in a non-production smoke test. Do not copy model credentials into frontend configuration.
 
 ### Verification
 
-- `php artisan test tests/Unit/Services/AI/GeminiProviderTest.php tests/Unit/Services/AI/AiMeteredBillingServiceTest.php` verifies fallback order, stream attribution, and both model rates.
-- `tests/Feature/AiAssistantTest.php` and `tests/Feature/AiMeteredBillingTest.php` cover persisted serving-model metadata and metered cost; run them where the configured MySQL test database is available.
-- Google model catalog and pricing references: https://aistudio.google.com/docs/models and https://aistudio.google.com/docs/pricing.
+- Runtime configuration was checked with `php artisan tinker`; it resolved the primary and sole fallback model chain as documented above.
+- Unit and feature tests cover fallback order, stream attribution, and per-model metered cost in `GeminiProviderTest.php`, `AiMeteredBillingServiceTest.php`, `AiAssistantTest.php`, and `AiMeteredBillingTest.php`.
+- The latest focused metered-billing test and frontend build passed in the current workspace.
+- A live Gemini model-availability smoke test remains outstanding; provider eligibility cannot be inferred from configuration or unit tests alone.
+
+---
+
+## ELARA & Tenant Financial Integrity / Profitability (2026-12-03)
+
+**Status:** Audit completed; implementation outstanding.
+
+The 2026-12-03 audit identified strong ELARA billing foundations plus the following profitability-critical gaps:
+
+### P0 — Financial Correctness
+
+1. Platform invoices overload `base_amount_usd` with ELARA usage USD; license/base USD, AI USD, and KES totals must be modeled separately.
+2. Direct/cash/card/bank settlement does not lock or revalidate the pending invoice or prevent duplicate completed payments.
+3. Platform invoices/payments lack partial, overpayment, refund, reversal, credit-note, and AR-aging semantics.
+4. Invoice totals are not proven equal to authoritative item sums in a database/service invariant.
+5. M-Pesa callback amount reconciliation exists, but missed STK callbacks and operator settlement reconciliation remain incomplete.
+6. `ai_billing_setting_audits` exists, but tenant-setting mutations do not have a confirmed before/after/actor audit write path.
+7. AI allocations mix cumulative KES/request FX and rounding evidence without a complete request-level provider-cost ledger.
+8. No financial reconciliation report proves invoice, cash collection, refunds, provider cost, and outstanding receivable agree.
+
+### P1 — Startup Profitability KPIs
+
+Required next reporting controls:
+
+- Request-level ELARA provider cost, model, tokens, FX, multiplier, free/metered tier, reservation, tenant, user, month, and allocation.
+- Tenant-month AI billed revenue, provider cost, free-credit cost, gross profit, gross margin, cost/query, and cost/1K tokens.
+- Platform MRR/ARR, gross/net revenue, collections, accounts receivable, refund reversals, active/paying tenant counts, ARPU, LTV, CAC/payback, churn, MRR churn, and net revenue retention.
+- A super-admin tenant profitability view that identifies negative-margin tenants and isolates provider, FX, free-credit, payment-fee, and service-mix cost drivers.
+- Per-user usage/caps, durable 80% threshold alerts, and platform AR aging/dunning with an operator reconciliation queue.
+
+Canonical audit: [ELARA AI & Tenant Platform Financial Integrity Audit](elara_financial_integrity_and_tenant_profitability_audit.md).
+
+**Implementation order:** split invoice USD/KES models → make direct and callback settlement idempotent → add request-level provider-cost ledger → report AI margin/free-cost leakage → add AR/dunning/refunds → add MRR/ARR/LTV/CAC/churn/unit economics → add setting/threshold auditing.
+
+**Acceptance gate:** before paid scale, invoice totals must equal line items, one pending invoice cannot be paid twice, every ELARA provider-backed request must reconcile to cost/tier/reservation, billed revenue must reconcile to collected cash and provider cost, and super-admin reporting must expose negative-margin tenants.

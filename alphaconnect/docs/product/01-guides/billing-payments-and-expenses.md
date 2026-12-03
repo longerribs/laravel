@@ -21,6 +21,7 @@ The page shows:
 - days remaining in the trial;
 - the licence price per 30-day period;
 - the pending invoice, amount due, due date, and service period;
+- any ELARA AI charges already included in the invoice total;
 - a payment timeline;
 - included services and prices;
 - recent invoices.
@@ -28,13 +29,15 @@ The page shows:
 ### Pay and renew the licence
 
 1. Open **Platform Billing**.
-2. Review the pending invoice and confirm the invoice number and amount.
+2. Review the pending invoice and confirm the invoice number and the **exact total amount**.
 3. Select **Pay and renew licence**.
 4. Choose the available payment method.
 5. Enter the M-Pesa phone number if requested.
 6. Submit the payment request.
 7. Approve the prompt on your phone.
 8. Wait for the page to confirm success.
+
+Pay the exact total shown on the invoice. The payment is matched to the invoice amount, so a different amount — for example a partial payment — cannot be applied automatically and will be marked as failed. If the total includes ELARA AI charges, pay the full total.
 
 Do not close the payment drawer while it is waiting for confirmation. If the prompt times out, check the invoice before trying again. A payment that was already completed should not be paid twice.
 
@@ -44,7 +47,11 @@ Use **Receipt Invoice** to view or print the invoice. The receipt is useful for 
 
 Open **Platform Invoices** to see older and current invoices.
 
+The list shows the invoice number, billing cycle, invoice date, due date, amount, and status. Under the amount, an ELARA AI charge is shown with its usage month, the new tokens added, and the cost. Every invoice adds only the AI usage since your previous bill, so the same usage is not charged twice.
+
 You can search and filter invoices, review the summary totals, open an invoice, print a receipt, and start payment for a pending invoice. Use the invoice number when contacting support about a platform payment.
+
+Open **Receipt Invoice** to view or print the full document. For an invoice that includes AI usage, the receipt shows the usage month, the number of tokens, and the number of requests. An ELARA AI line at **KES 0.00** means the usage was covered by your monthly free credits.
 
 ## Subscriber Payments
 
@@ -104,6 +111,8 @@ A simple weekly routine:
 | Problem | What to check |
 |---|---|
 | Platform licence still shows expired after payment | Wait a few minutes, refresh, and check **Platform Invoices**. Do not pay again immediately. |
+| Payment was deducted but the licence did not renew | The amount paid may not match the invoice total. Check the invoice amount and the M-Pesa receipt. A partial or different amount cannot be applied automatically. |
+| An ELARA AI charge appears on the invoice | Open **Receipt Invoice** to see the usage month, tokens, and requests. The chat panel shows the same usage total. Only new usage since the last bill is charged. |
 | Customer payment is missing | Search by receipt, phone, or account number; confirm the customer used the correct payment details. |
 | Payment shows pending | The customer may not have completed the M-Pesa prompt. Check again after a few minutes. |
 | Subscriber renewed but access is still blocked | Check the subscriber status, package, expiry, and active session. A payment and a network session are separate. |

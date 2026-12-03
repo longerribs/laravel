@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\PlatformInvoice;
+use App\Models\PlatformLicensePayment;
+use App\Models\AiTenantMonthlyUsage;
 use App\Models\Tenant;
 use App\Models\TenantLicense;
 use App\Models\TenantUser;
@@ -11,6 +13,8 @@ use App\Services\Licensing\FxRateService;
 use App\Services\Licensing\PlatformLicensingService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -91,6 +95,16 @@ class PlatformLicensingAndBillingTest extends TestCase
         $this->assertEquals('USD', $licenseItem->currency);
     }
 
+    public function test_database_rejects_duplicate_tenant_billing_cycles(): void
+    {
+        $invoice = app(PlatformLicensingService::class)->generateUpcomingInvoice($this->tenant);
+        $duplicate = $invoice->replicate();
+        $duplicate->invoice_number = 'ALN-INV-DUP-'.Str::upper(Str::random(8));
+
+        $this->expectException(QueryException::class);
+        $duplicate->save();
+    }
+
     public function test_free_trial_lead_invoice_starts_after_trial_ends(): void
     {
         $licensingService = app(PlatformLicensingService::class);
@@ -152,6 +166,21 @@ class PlatformLicensingAndBillingTest extends TestCase
         $this->assertEquals($expectedExpiry->toDateString(), $freshLicense->current_period_ends_at->toDateString());
     }
 
+    public function test_pending_invoice_snapshot_is_not_changed_by_billing_page_repair(): void
+    {
+        $invoice = app(PlatformLicensingService::class)->generateUpcomingInvoice($this->tenant);
+        $invoice->items()->where('service_type', 'elara_ai')->delete();
+        $amountBefore = (float) $invoice->fresh()->total_amount_kes;
+
+        $this->actingAs($this->user)->get(route('billing.index'))->assertOk();
+
+        $this->assertDatabaseMissing('platform_invoice_items', [
+            'platform_invoice_id' => $invoice->id,
+            'service_type' => 'elara_ai',
+        ]);
+        $this->assertEquals($amountBefore, (float) $invoice->fresh()->total_amount_kes);
+    }
+
     public function test_platform_billing_and_invoices_routes_are_accessible(): void
     {
         $this->actingAs($this->user);
@@ -175,6 +204,17 @@ class PlatformLicensingAndBillingTest extends TestCase
     {
         $this->actingAs($this->user);
 
+        AiTenantMonthlyUsage::create([
+            'tenant_id' => $this->tenant->id,
+            'month_key' => now()->format('Y-m'),
+            'metered_queries_count' => 3,
+            'prompt_tokens' => 1200,
+            'completion_tokens' => 300,
+            'total_tokens' => 1500,
+            'total_cost_usd' => 0.02,
+            'total_cost_kes' => 2.60,
+        ]);
+
         $licensingService = app(PlatformLicensingService::class);
         $invoice = $licensingService->generateUpcomingInvoice($this->tenant);
 
@@ -182,6 +222,81 @@ class PlatformLicensingAndBillingTest extends TestCase
         $responsePdf->assertStatus(200);
         $responsePdf->assertSee($invoice->invoice_number);
         $responsePdf->assertSee('Carrier-Grade ISP Infrastructure');
+        $responsePdf->assertSee('Usage month: '.now()->format('Y-m'));
+        $responsePdf->assertSee('Allocated: 1,500 tokens across 3 requests');
+    }
+
+    public function test_mpesa_underpayment_does_not_settle_platform_invoice(): void
+    {
+        Cache::put('fx_rate_usd_kes', [
+            'rate' => 130.00,
+            'provider' => 'TestFallback',
+            'timestamp' => now()->toDateTimeString(),
+            'is_fallback' => true,
+        ], 3600);
+        $invoice = app(PlatformLicensingService::class)->generateUpcomingInvoice($this->tenant);
+        $expectedAmount = (int) round((float) $invoice->total_amount_kes);
+        $payment = PlatformLicensePayment::create([
+            'tenant_id' => $this->tenant->id,
+            'platform_invoice_id' => $invoice->id,
+            'amount_kes' => $invoice->total_amount_kes,
+            'payment_method' => 'mpesa',
+            'transaction_ref' => 'LIC-STK-UNDERPAY',
+            'phone_number' => $this->tenant->phone,
+            'checkout_request_id' => 'CHECKOUT-UNDERPAY',
+            'status' => 'pending',
+        ]);
+
+        app(PlatformLicensingService::class)->handleMpesaCallback([
+            'CheckoutRequestID' => $payment->checkout_request_id,
+            'ResultCode' => 0,
+            'ResultDesc' => 'Success',
+            'CallbackMetadata' => ['Item' => [
+                ['Name' => 'MpesaReceiptNumber', 'Value' => 'RCPTUNDER'],
+                ['Name' => 'Amount', 'Value' => $expectedAmount - 1],
+            ]],
+        ]);
+
+        $this->assertEquals('failed', $payment->fresh()->status);
+        $this->assertStringContainsString('amount mismatch', strtolower($payment->fresh()->provider_result_desc));
+        $this->assertEquals('pending', $invoice->fresh()->status);
+        $this->assertEquals('trial', TenantLicense::where('tenant_id', $this->tenant->id)->first()->status);
+    }
+
+    public function test_mpesa_payment_settles_when_callback_matches_rounded_stk_amount(): void
+    {
+        Cache::put('fx_rate_usd_kes', [
+            'rate' => 130.00,
+            'provider' => 'TestFallback',
+            'timestamp' => now()->toDateTimeString(),
+            'is_fallback' => true,
+        ], 3600);
+        $invoice = app(PlatformLicensingService::class)->generateUpcomingInvoice($this->tenant);
+        $requestedAmount = (int) round((float) $invoice->total_amount_kes);
+        $payment = PlatformLicensePayment::create([
+            'tenant_id' => $this->tenant->id,
+            'platform_invoice_id' => $invoice->id,
+            'amount_kes' => $invoice->total_amount_kes,
+            'payment_method' => 'mpesa',
+            'transaction_ref' => 'LIC-STK-EXACT',
+            'phone_number' => $this->tenant->phone,
+            'checkout_request_id' => 'CHECKOUT-EXACT',
+            'status' => 'pending',
+        ]);
+
+        app(PlatformLicensingService::class)->handleMpesaCallback([
+            'CheckoutRequestID' => $payment->checkout_request_id,
+            'ResultCode' => 0,
+            'ResultDesc' => 'Success',
+            'CallbackMetadata' => ['Item' => [
+                ['Name' => 'MpesaReceiptNumber', 'Value' => 'RCPTEXACT'],
+                ['Name' => 'Amount', 'Value' => $requestedAmount],
+            ]],
+        ]);
+
+        $this->assertEquals('completed', $payment->fresh()->status);
+        $this->assertEquals('complete', $invoice->fresh()->status);
+        $this->assertEquals('active', TenantLicense::where('tenant_id', $this->tenant->id)->first()->status);
     }
 
     public function test_expired_license_shows_gated_dashboard(): void

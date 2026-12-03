@@ -14,17 +14,64 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AIController extends Controller
 {
-    public function suggestions(Request $request, AIChatService $aiChatService): JsonResponse
+    public function suggestions(
+        Request $request,
+        AIChatService $aiChatService,
+        AiMeteredBillingService $billingService
+    ): JsonResponse
     {
         $data = $request->validate([
             'context' => ['nullable', 'string', 'max:200'],
         ]);
+        $tenant = $this->resolveTenant($request);
+        if (! $tenant) {
+            return response()->json(['message' => 'An active tenant is required to use ELARA suggestions.'], 409);
+        }
+
+        $context = $data['context'] ?? '';
+        $cachedSuggestions = $aiChatService->cachedSuggestions($tenant->id, $context);
+        if ($cachedSuggestions !== null) {
+            return response()->json(['suggestions' => $cachedSuggestions, 'cached' => true]);
+        }
+
+        $reservation = $billingService->reserve($tenant, (int) $request->user()->id);
+        if (! $reservation) {
+            return $this->reservationUnavailableResponse($tenant, $billingService);
+        }
+
+        try {
+            $result = $aiChatService->generateSuggestionsWithUsage($tenant->id, $context);
+        } catch (\Throwable $exception) {
+            $billingService->release($reservation);
+            throw $exception;
+        }
+
+        $providerResult = $result['provider_result'];
+        if (! $this->hasVerifiedCompletedUsage($providerResult)) {
+            $billingService->release($reservation);
+
+            return response()->json([
+                'message' => 'The AI service could not complete suggestions with verified usage. Please try again.',
+                'error' => $providerResult['error'] ?? 'generation_incomplete',
+            ], 503);
+        }
+
+        $usageData = $billingService->finalize(
+            $reservation,
+            $providerResult['prompt_tokens'],
+            $providerResult['completion_tokens'],
+            $providerResult['model']
+        );
+        if (! $usageData) {
+            return $this->reservationUnavailableResponse($tenant, $billingService);
+        }
+
+        $aiChatService->cacheSuggestions($tenant->id, $context, $result['suggestions']);
 
         return response()->json([
-            'suggestions' => $aiChatService->suggestions(
-                $request->user()->tenant_id,
-                $data['context'] ?? '',
-            ),
+            'suggestions' => $result['suggestions'],
+            'cached' => false,
+            'billing_status' => $billingService->getBillingStatus($tenant),
         ]);
     }
 

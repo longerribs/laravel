@@ -44,33 +44,52 @@ class AIChatService
         ];
     }
 
-    public function suggestions(?int $tenantId, string $context = ''): array
+    public function cachedSuggestions(?int $tenantId, string $context = ''): ?array
+    {
+        $cacheKey = $this->suggestionCacheKey($tenantId, $context);
+        $suggestions = Cache::get($cacheKey);
+
+        return is_array($suggestions) ? $suggestions : null;
+    }
+
+    public function generateSuggestionsWithUsage(?int $tenantId, string $context = ''): array
     {
         $context = Str::limit(trim($context), 180, '');
-        $cacheKey = 'elara-suggestions:'.($tenantId ?? 'global').':'.hash('sha256', Str::lower($context));
+        $popular = $this->frequentQuestionService->popular($tenantId, 5);
+        $searchText = $context !== '' ? $context : 'ALPHACONNECT product guides and technical documentation';
+        $docs = $this->documentationRetrievalService->search($searchText);
+        $docContext = collect($docs)
+            ->map(fn (array $doc): string => ($doc['title'] ?? '').': '.($doc['heading'] ?? ''))
+            ->implode("\n");
+        $prompt = 'Return only a JSON array of 3 short, useful follow-up questions about ALPHACONNECT. '
+            ."Use the available documentation topics and popular questions. Do not answer the questions.\n"
+            .'Context: '.($context !== '' ? $context : 'dashboard assistant')."\n"
+            .'Popular questions: '.json_encode($popular, JSON_UNESCAPED_SLASHES)."\n"
+            .'Documentation topics: '.$docContext;
 
-        return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($tenantId, $context): array {
-            $popular = $this->frequentQuestionService->popular($tenantId, 5);
-            $searchText = $context !== '' ? $context : 'ALPHACONNECT product guides and technical documentation';
-            $docs = $this->documentationRetrievalService->search($searchText);
-            $docContext = collect($docs)
-                ->map(fn (array $doc): string => ($doc['title'] ?? '').': '.($doc['heading'] ?? ''))
-                ->implode("\n");
-            $prompt = 'Return only a JSON array of 3 short, useful follow-up questions about ALPHACONNECT. '
-                ."Use the available documentation topics and popular questions. Do not answer the questions.\n"
-                .'Context: '.($context !== '' ? $context : 'dashboard assistant')."\n"
-                .'Popular questions: '.json_encode($popular, JSON_UNESCAPED_SLASHES)."\n"
-                .'Documentation topics: '.$docContext;
+        $providerResult = $this->geminiProvider->generateWithUsage($prompt);
+        $json = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim((string) ($providerResult['text'] ?? '')));
+        $decoded = json_decode((string) $json, true);
+        $suggestions = is_array($decoded) ? $decoded : [];
+        $suggestions = array_values(array_unique(array_filter($suggestions, fn ($item): bool => is_string($item) && mb_strlen(trim($item)) >= 8 && mb_strlen(trim($item)) <= 100
+        )));
 
-            $generated = $this->geminiProvider->generate($prompt);
-            $json = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($generated));
-            $decoded = json_decode((string) $json, true);
-            $suggestions = is_array($decoded) ? $decoded : [];
-            $suggestions = array_values(array_unique(array_filter($suggestions, fn ($item): bool => is_string($item) && mb_strlen(trim($item)) >= 8 && mb_strlen(trim($item)) <= 100
-            )));
+        return [
+            'suggestions' => array_slice($suggestions ?: $popular, 0, 4),
+            'provider_result' => $providerResult,
+        ];
+    }
 
-            return array_slice($suggestions ?: $popular, 0, 4);
-        });
+    public function cacheSuggestions(?int $tenantId, string $context, array $suggestions): void
+    {
+        Cache::put($this->suggestionCacheKey($tenantId, $context), $suggestions, now()->addMinutes(5));
+    }
+
+    private function suggestionCacheKey(?int $tenantId, string $context): string
+    {
+        $context = Str::limit(trim($context), 180, '');
+
+        return 'elara-suggestions:'.($tenantId ?? 'global').':'.hash('sha256', Str::lower($context));
     }
 
     public function streamReply(AiConversation $conversation, string $message, Closure $onChunk, ?callable $onModel = null): array

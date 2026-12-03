@@ -115,9 +115,11 @@ const loadSuggestions = async (context = '') => {
         if (requestId === suggestionRequestId) {
             suggestions.value = Array.isArray(data.suggestions) ? data.suggestions : [];
             suggestionsVisible.value = suggestions.value.length > 0;
+            if (data.billing_status) billingStatus.value = data.billing_status;
         }
     } catch (err) {
         console.warn('ELARA suggestions could not be loaded:', err.message);
+        fetchBillingStatus();
     } finally {
         if (requestId === suggestionRequestId) {
             isLoadingSuggestions.value = false;
@@ -389,8 +391,11 @@ onBeforeUnmount(() => {
 
             <div class="border-t border-[var(--border-card)] p-3">
                 <div v-if="suggestionsVisible || isLoadingSuggestions" class="elara-suggestions mb-3">
-                    <div class="mb-2 flex items-center justify-between">
-                        <span class="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Try asking</span>
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                        <div>
+                            <span class="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Try asking</span>
+                            <span class="ml-2 text-[10px] text-[var(--text-muted)]">New suggestions use one AI credit; cached suggestions are free.</span>
+                        </div>
                         <button
                             type="button"
                             class="elara-suggestion-close flex h-7 w-7 items-center justify-center rounded-full"

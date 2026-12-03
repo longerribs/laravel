@@ -31,6 +31,15 @@ ELARA reserves room for a request before it starts, then confirms the charge onl
 
 This prevents a dropped connection or failed request from using up your allowance.
 
+### What Uses One Credit
+
+| Action | Uses a credit? |
+|---|---|
+| A completed answer to your question | Yes |
+| A new set of suggested follow-up questions | Yes |
+| Reopening suggestions that are still saved | No |
+| A failed, interrupted, or partial answer | No |
+
 ---
 
 ## The Free Tier Explained
@@ -81,7 +90,7 @@ Actual costs vary with answer length. Most routine questions cost well under KES
 To protect against unexpected charges, every workspace has a **monthly spending limit** (budget ceiling). The default is **KES 2,000 per month**.
 
 - Before ELARA starts an answer, the system reserves a small maximum amount from the remaining budget.
-- When your metered spending reaches the limit, ELARA pauses for the rest of the month.
+- When the remaining budget cannot cover a new request — including amounts already reserved — ELARA pauses for the rest of the month.
 - A reservation is released if the answer fails, so you are not charged for incomplete requests.
 - Spending and reservations reset at the start of the next month.
 
@@ -99,9 +108,11 @@ Rate limits protect the service for everyone and are separate from billing.
 |---|---|
 | Messages per person | 10 per minute |
 | Messages per workspace | 120 per minute |
-| Suggested-question requests | Limited separately |
+| Suggested-question requests | 5 per minute per person, 60 per workspace |
 
 If a user sends messages too quickly, they see a **"Too many requests"** message and should wait about a minute. Rejected requests do not use a free message and do not add a charge.
+
+A new set of suggested questions is charged as one credit. Suggestions that are still saved from the last request are free.
 
 ---
 
@@ -123,7 +134,7 @@ The bottom of the ELARA chat widget shows a small status bar:
 
 ### On Your Invoice
 
-At the end of the month, any pay-as-you-go AI charges appear as a separate line:
+At the end of the month, any pay-as-you-go AI charges appear as their own line on your next platform invoice:
 
 ```
 ALPHACONNECT Platform Invoice — November 2026
@@ -132,6 +143,13 @@ ALPHACONNECT Platform Invoice — November 2026
   ───────────────────────────────────────────────
   Total .............................  KES 1,508.39
 ```
+
+The **Platform Invoices** list also shows the AI part under the invoice total, with the usage month, the new tokens added, and the AI amount. The printed invoice shows the usage month, the number of tokens, and the number of requests.
+
+Two things to know:
+
+- **Only new usage is added.** If AI usage is billed more than once in a month, each invoice adds only the usage since your previous bill. The same usage is never charged twice.
+- **Free usage still appears.** If everything was covered by your monthly credits, the invoice shows an ELARA AI line at **KES 0.00** with the number of included credits used. It is a record, not a charge.
 
 ---
 
@@ -200,6 +218,9 @@ No. The free messages reset to the full amount every month. Unused messages from
 
 **Do failed or interrupted answers use a free message?**
 No. A free message is used only when ELARA completes an answer. Failed, timed-out, or partial responses release the reservation and are not charged.
+
+**Will the same AI usage be charged on two invoices?**
+No. Each invoice adds only the usage since your last bill. Usage that was already billed stays on the invoice where it first appeared.
 
 **What if I go over the spending limit by accident?**
 The system reserves budget before each answer and stops ELARA before the limit is exceeded. You will not be charged more than your set limit unless an owner or admin raises it first.

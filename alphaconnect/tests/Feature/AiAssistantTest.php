@@ -302,6 +302,48 @@ class AiAssistantTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('suggestions.0', 'How do I troubleshoot a router connection?');
+
+        $this->assertDatabaseHas('ai_tenant_monthly_usage', [
+            'tenant_id' => $tenant->id,
+            'month_key' => now()->format('Y-m'),
+            'free_credits_used' => 1,
+        ]);
+    }
+
+    public function test_cached_suggestions_do_not_consume_additional_tenant_credits(): void
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+        $user = User::factory()->create();
+        $tenant = $this->addTenantMembership($user);
+        $mockGemini = $this->createMock(GeminiProvider::class);
+        $mockGemini->expects($this->once())->method('generateWithUsage')->willReturn([
+            'text' => '["How do I check router status?","How can I review invoices?"]',
+            'prompt_tokens' => 40,
+            'completion_tokens' => 20,
+            'total_tokens' => 60,
+            'model' => 'gemini-2.5-flash-lite',
+            'completed' => true,
+            'usage_available' => true,
+            'finish_reason' => 'STOP',
+            'error' => null,
+        ]);
+        $this->app->instance(GeminiProvider::class, $mockGemini);
+
+        $first = $this->actingAs($user, 'web')->getJson('/api/ai/suggestions?context=invoice-cache-test');
+        $first->assertOk()->assertJsonPath('cached', false);
+
+        $second = $this->getJson('/api/ai/suggestions?context=invoice-cache-test');
+        $second->assertOk()->assertJsonPath('cached', true);
+
+        $this->assertDatabaseHas('ai_tenant_monthly_usage', [
+            'tenant_id' => $tenant->id,
+            'month_key' => now()->format('Y-m'),
+            'free_credits_used' => 1,
+        ]);
+        $this->assertDatabaseHas('ai_usage_reservations', [
+            'tenant_id' => $tenant->id,
+            'status' => 'completed',
+        ]);
     }
 
     public function test_authenticated_sanctum_token_user_can_chat(): void

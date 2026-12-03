@@ -92,44 +92,41 @@ class PlatformLicensingService
      */
     public function generateUpcomingInvoice(Tenant $tenant): ?PlatformInvoice
     {
-        $license = $this->getOrInitLicense($tenant);
-
-        // Determine whether anchor is the free trial end or the commercial cycle end
-        $isTrial = $license->status === 'trial' || ($license->trial_ends_at && $license->trial_ends_at->isFuture());
-        $expiryAnchor = $isTrial
-            ? ($license->trial_ends_at ?? now()->addDays(config('licensing.trial_days', 14)))
-            : ($license->current_period_ends_at ?? now());
-
-        // Check if an uncompleted invoice already exists for this upcoming cycle
-        $existingInvoice = PlatformInvoice::where('tenant_id', $tenant->id)
-            ->where('status', 'pending')
-            ->where('billing_cycle_end', '>=', (clone $expiryAnchor)->addDays(15)->toDateString())
-            ->first();
-
-        if ($existingInvoice) {
-            return $existingInvoice;
-        }
-
-        // The commercial billing starts exactly when the free trial ends (or when the current cycle ends)
-        $cycleStart = (clone $expiryAnchor)->toDateString();
-        $cycleDays = config('licensing.billing_cycle_days', 30);
-        $cycleEnd = (clone $expiryAnchor)->addDays($cycleDays)->toDateString();
-        $dueDate = (clone $expiryAnchor)->toDateString();
-
         $baseUsd = (float) config('licensing.base_price_usd', 4.00);
         $fxData = $this->fxRateService->getUsdToKesRate();
         $exchangeRate = (float) $fxData['rate'];
         $licenseAmountKes = round($baseUsd * $exchangeRate, 2);
 
-        $invoiceNumber = 'ALN-INV-'.date('Ym').'-'.str_pad($tenant->id, 3, '0', STR_PAD_LEFT).'-'.strtoupper(Str::random(4));
+        $invoice = DB::transaction(function () use ($tenant, $baseUsd, $exchangeRate, $fxData, $licenseAmountKes) {
+            $lockedTenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->id);
+            $license = $this->getOrInitLicense($lockedTenant);
 
-        $description = $isTrial
-            ? "AlphaConnect Platform License (First 30 Days post-trial: {$cycleStart} to {$cycleEnd})"
-            : "AlphaConnect Platform License (30 Days: {$cycleStart} to {$cycleEnd})";
+            $isTrial = $license->status === 'trial' || ($license->trial_ends_at && $license->trial_ends_at->isFuture());
+            $expiryAnchor = $isTrial
+                ? ($license->trial_ends_at ?? now()->addDays(config('licensing.trial_days', 14)))
+                : ($license->current_period_ends_at ?? now());
 
-        $invoice = DB::transaction(function () use ($tenant, $invoiceNumber, $cycleStart, $cycleEnd, $dueDate, $baseUsd, $exchangeRate, $fxData, $licenseAmountKes, $description) {
+            $existingInvoice = PlatformInvoice::query()
+                ->where('tenant_id', $lockedTenant->id)
+                ->where('status', 'pending')
+                ->where('billing_cycle_end', '>=', (clone $expiryAnchor)->addDays(15)->toDateString())
+                ->first();
+
+            if ($existingInvoice) {
+                return $existingInvoice;
+            }
+
+            $cycleStart = (clone $expiryAnchor)->toDateString();
+            $cycleDays = config('licensing.billing_cycle_days', 30);
+            $cycleEnd = (clone $expiryAnchor)->addDays($cycleDays)->toDateString();
+            $dueDate = (clone $expiryAnchor)->toDateString();
+            $invoiceNumber = 'ALN-INV-'.date('Ym').'-'.str_pad($lockedTenant->id, 3, '0', STR_PAD_LEFT).'-'.strtoupper(Str::random(4));
+            $description = $isTrial
+                ? "AlphaConnect Platform License (First 30 Days post-trial: {$cycleStart} to {$cycleEnd})"
+                : "AlphaConnect Platform License (30 Days: {$cycleStart} to {$cycleEnd})";
+
             $invoice = PlatformInvoice::create([
-                'tenant_id' => $tenant->id,
+                'tenant_id' => $lockedTenant->id,
                 'invoice_number' => $invoiceNumber,
                 'billing_cycle_start' => $cycleStart,
                 'billing_cycle_end' => $cycleEnd,
@@ -174,12 +171,14 @@ class PlatformLicensingService
             }
 
             // Append Unbilled ELARA AI Metered Usage or Free Tier Line Item
-            $this->attachAiLineItem($invoice, $tenant, $exchangeRate);
+            $this->attachAiLineItem($invoice, $lockedTenant, $exchangeRate);
 
             return $invoice;
-        });
+        }, attempts: 3);
 
-        $this->sendInvoiceSms($tenant, $invoice);
+        if ($invoice->wasRecentlyCreated) {
+            $this->sendInvoiceSms($tenant, $invoice);
+        }
 
         return $invoice;
     }
@@ -189,61 +188,168 @@ class PlatformLicensingService
      */
     public function attachAiLineItem(PlatformInvoice $invoice, Tenant $tenant, ?float $exchangeRate = null): void
     {
-        if ($invoice->items()->where('service_type', 'elara_ai')->exists()) {
-            return;
-        }
+        DB::transaction(function () use ($invoice, $tenant, $exchangeRate): void {
+            $lockedTenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->id);
 
-        $exchangeRate = $exchangeRate ?: (float) ($invoice->exchange_rate ?: 1.0000);
+            if ($invoice->items()->where('service_type', 'elara_ai')->exists()) {
+                return;
+            }
 
-        $meteredUsages = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
-            ->where('is_invoiced', false)
-            ->where('total_cost_kes', '>', 0)
-            ->get();
+            $resolvedExchangeRate = $exchangeRate ?: (float) ($invoice->exchange_rate ?: 1.0000);
+            $meteredUsages = AiTenantMonthlyUsage::query()
+                ->where('tenant_id', $lockedTenant->id)
+                ->where('total_cost_kes', '>', 0)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
-        $totalAiKes = 0.00;
-        $totalAiUsd = 0.00;
+            $totalAiKes = 0.00;
+            $totalAiUsd = 0.00;
 
-        if ($meteredUsages->isNotEmpty()) {
             foreach ($meteredUsages as $meteredUsage) {
-                $totalAiKes += (float) $meteredUsage->total_cost_kes;
-                $totalAiUsd += (float) $meteredUsage->total_cost_usd;
+                $hasAmbiguousLegacyItems = PlatformInvoiceItem::query()
+                    ->where('service_type', 'elara_ai')
+                    ->whereNull('ai_tenant_monthly_usage_id')
+                    ->where('platform_invoice_id', '!=', $invoice->id)
+                    ->whereNull('metadata->month_key')
+                    ->whereHas('platformInvoice', function ($query) use ($lockedTenant): void {
+                        $query->where('tenant_id', $lockedTenant->id);
+                    })
+                    ->exists();
+
+                if ($hasAmbiguousLegacyItems) {
+                    Log::warning('Skipped ELARA AI allocation due to legacy invoice items without month metadata', [
+                        'tenant_id' => $lockedTenant->id,
+                        'usage_id' => $meteredUsage->id,
+                        'month_key' => $meteredUsage->month_key,
+                        'invoice_id' => $invoice->id,
+                    ]);
+
+                    continue;
+                }
+
+                $priorItems = PlatformInvoiceItem::query()
+                    ->where('service_type', 'elara_ai')
+                    ->where('platform_invoice_id', '!=', $invoice->id)
+                    ->where(function ($query) use ($meteredUsage, $lockedTenant): void {
+                        $query->where('ai_tenant_monthly_usage_id', $meteredUsage->id);
+
+                        $query->orWhere(function ($legacyQuery) use ($meteredUsage, $lockedTenant): void {
+                            $legacyQuery->whereNull('ai_tenant_monthly_usage_id')
+                                ->where('metadata->month_key', $meteredUsage->month_key)
+                                ->whereHas('platformInvoice', function ($invoiceQuery) use ($lockedTenant): void {
+                                    $invoiceQuery->where('tenant_id', $lockedTenant->id);
+                                });
+                        });
+                    })
+                    ->orderBy('id')
+                    ->get();
+                $previousItem = $priorItems->last();
+                $previousMetadata = $previousItem?->metadata ?? [];
+                $priorKes = round((float) $priorItems->sum('amount_kes'), 2);
+                $allocatedKes = max(0, round((float) $meteredUsage->total_cost_kes - $priorKes, 2));
+
+                if ($allocatedKes <= 0) {
+                    $meteredUsage->update(['is_invoiced' => true]);
+
+                    continue;
+                }
+
+                $previousCostUsd = array_key_exists('cumulative_cost_usd', $previousMetadata)
+                    ? (float) $previousMetadata['cumulative_cost_usd']
+                    : (float) ($previousItem?->base_amount ?? 0);
+                $allocatedUsd = max(0, round((float) $meteredUsage->total_cost_usd - $previousCostUsd, 6));
+                $allocatedPromptTokens = max(0, (int) $meteredUsage->prompt_tokens - (int) ($previousMetadata['prompt_tokens'] ?? 0));
+                $allocatedCompletionTokens = max(0, (int) $meteredUsage->completion_tokens - (int) ($previousMetadata['completion_tokens'] ?? 0));
+                $allocatedTotalTokens = max(0, (int) $meteredUsage->total_tokens - (int) ($previousMetadata['total_tokens'] ?? 0));
+                $allocatedQueries = max(0, (int) $meteredUsage->metered_queries_count - (int) ($previousMetadata['queries_count'] ?? 0));
+                $multiplier = (float) ($lockedTenant->ai_pricing_multiplier ?? 1.0000);
 
                 PlatformInvoiceItem::create([
                     'platform_invoice_id' => $invoice->id,
                     'service_type' => 'elara_ai',
-                    'description' => "ELARA AI Metered Usage ({$meteredUsage->total_tokens} tokens across {$meteredUsage->metered_queries_count} queries for cycle {$meteredUsage->month_key})",
+                    'description' => "ELARA AI Metered Usage (+{$allocatedTotalTokens} tokens across {$allocatedQueries} new queries; {$meteredUsage->total_tokens} cumulative tokens for {$meteredUsage->month_key})",
                     'currency' => 'KES',
-                    'base_amount' => (float) $meteredUsage->total_cost_usd,
-                    'exchange_rate' => $exchangeRate,
-                    'amount_kes' => (float) $meteredUsage->total_cost_kes,
+                    'base_amount' => $allocatedUsd,
+                    'exchange_rate' => $resolvedExchangeRate,
+                    'amount_kes' => $allocatedKes,
                     'metadata' => [
-                        'prompt_tokens' => $meteredUsage->prompt_tokens,
-                        'completion_tokens' => $meteredUsage->completion_tokens,
-                        'total_tokens' => $meteredUsage->total_tokens,
-                        'queries_count' => $meteredUsage->metered_queries_count,
+                        'prompt_tokens' => (int) $meteredUsage->prompt_tokens,
+                        'completion_tokens' => (int) $meteredUsage->completion_tokens,
+                        'total_tokens' => (int) $meteredUsage->total_tokens,
+                        'queries_count' => (int) $meteredUsage->metered_queries_count,
                         'month_key' => $meteredUsage->month_key,
-                        'multiplier' => (float) ($tenant->ai_pricing_multiplier ?? 1.0000),
+                        'multiplier' => $multiplier,
+                        'allocated_prompt_tokens' => $allocatedPromptTokens,
+                        'allocated_completion_tokens' => $allocatedCompletionTokens,
+                        'allocated_total_tokens' => $allocatedTotalTokens,
+                        'allocated_queries_count' => $allocatedQueries,
+                        'cumulative_prompt_tokens' => (int) $meteredUsage->prompt_tokens,
+                        'cumulative_completion_tokens' => (int) $meteredUsage->completion_tokens,
+                        'cumulative_total_tokens' => (int) $meteredUsage->total_tokens,
+                        'cumulative_queries_count' => (int) $meteredUsage->metered_queries_count,
+                        'cumulative_cost_usd' => (float) $meteredUsage->total_cost_usd,
+                        'allocated_cost_usd' => $allocatedUsd,
+                        'allocated_cost_kes' => $allocatedKes,
                     ],
                     'ai_tenant_monthly_usage_id' => $meteredUsage->id,
                 ]);
 
-                $meteredUsage->update([
+                $totalAiKes += $allocatedKes;
+                $totalAiUsd += $allocatedUsd;
+                $usageUpdates = [
                     'is_invoiced' => true,
-                    'platform_invoice_id' => $invoice->id,
-                    'invoiced_at' => now(),
-                ]);
+                ];
+                if ($meteredUsage->platform_invoice_id === null) {
+                    // This singular field remains a first-allocation compatibility pointer; invoice items are authoritative.
+                    $usageUpdates['platform_invoice_id'] = $invoice->id;
+                    $usageUpdates['invoiced_at'] = now();
+                }
+                $meteredUsage->update($usageUpdates);
             }
 
             if ($totalAiKes > 0) {
-                $invoice->ai_metered_amount_kes = $totalAiKes;
-                $invoice->total_amount_kes += $totalAiKes;
-                $invoice->base_amount_usd += $totalAiUsd;
+                $invoice->ai_metered_amount_kes = round((float) $invoice->ai_metered_amount_kes + $totalAiKes, 2);
+                $invoice->total_amount_kes = round((float) $invoice->total_amount_kes + $totalAiKes, 2);
+                $invoice->base_amount_usd = round((float) $invoice->base_amount_usd + $totalAiUsd, 2);
                 $invoice->save();
+
+                return;
             }
-        } else {
-            // Free Tier / Zero Usage: Show explicit line item at KES 0.00
-            $freeCredits = (int) ($tenant->ai_free_tier_credits ?? config('ai.pricing.default_free_tier_credits', 20));
-            $usage = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
+
+            if ($meteredUsages->isNotEmpty()) {
+                $freeCredits = (int) ($lockedTenant->ai_free_tier_credits ?? config('ai.pricing.default_free_tier_credits', 20));
+                $usage = AiTenantMonthlyUsage::query()
+                    ->where('tenant_id', $lockedTenant->id)
+                    ->where('month_key', now()->format('Y-m'))
+                    ->first();
+                $usedCredits = (int) ($usage?->free_credits_used ?? 0);
+                $monthKey = $meteredUsages->last()->month_key;
+
+                PlatformInvoiceItem::create([
+                    'platform_invoice_id' => $invoice->id,
+                    'service_type' => 'elara_ai',
+                    'description' => "ELARA AI Metered Usage (No new metered usage for {$monthKey})",
+                    'currency' => 'KES',
+                    'base_amount' => 0.00,
+                    'exchange_rate' => 1.0000,
+                    'amount_kes' => 0.00,
+                    'metadata' => [
+                        'is_free_tier' => false,
+                        'no_new_metered_usage' => true,
+                        'free_credits_total' => $freeCredits,
+                        'free_credits_used' => $usedCredits,
+                        'month_key' => $monthKey,
+                        'multiplier' => (float) ($lockedTenant->ai_pricing_multiplier ?? 1.0000),
+                    ],
+                ]);
+
+                return;
+            }
+
+            $freeCredits = (int) ($lockedTenant->ai_free_tier_credits ?? config('ai.pricing.default_free_tier_credits', 20));
+            $usage = AiTenantMonthlyUsage::query()
+                ->where('tenant_id', $lockedTenant->id)
                 ->where('month_key', now()->format('Y-m'))
                 ->first();
             $usedCredits = (int) ($usage?->free_credits_used ?? 0);
@@ -260,9 +366,11 @@ class PlatformLicensingService
                     'is_free_tier' => true,
                     'free_credits_total' => $freeCredits,
                     'free_credits_used' => $usedCredits,
+                    'month_key' => now()->format('Y-m'),
+                    'multiplier' => (float) ($lockedTenant->ai_pricing_multiplier ?? 1.0000),
                 ],
             ]);
-        }
+        }, attempts: 3);
     }
 
     /**
@@ -430,34 +538,59 @@ class PlatformLicensingService
                     return true;
                 }
 
+                $invoice = $payment->invoice;
+                $requestedAmount = (int) round((float) $payment->amount_kes);
+                $invoiceAmount = $invoice ? (int) round((float) $invoice->total_amount_kes) : null;
+                $callbackAmount = (int) round($amountPaid);
+                if (! $invoice
+                    || $invoice->status !== 'pending'
+                    || $requestedAmount !== $invoiceAmount
+                    || $callbackAmount !== $requestedAmount) {
+                    $payment->status = 'failed';
+                    $payment->provider_result_desc = sprintf(
+                        'M-Pesa amount mismatch or invoice unavailable (callback=%d, requested=%d, invoice=%s)',
+                        $callbackAmount,
+                        $requestedAmount,
+                        $invoiceAmount === null ? 'missing' : (string) $invoiceAmount,
+                    );
+                    $payment->save();
+                    Log::warning('Platform invoice payment rejected after amount reconciliation', [
+                        'tenant_id' => $payment->tenant_id,
+                        'invoice_id' => $invoice?->id,
+                        'payment_id' => $payment->id,
+                        'callback_amount_kes' => $callbackAmount,
+                        'requested_amount_kes' => $requestedAmount,
+                        'invoice_amount_kes' => $invoiceAmount,
+                    ]);
+
+                    return true;
+                }
+
                 $payment->mpesa_receipt_number = $receipt;
                 $payment->status = 'completed';
                 $payment->paid_at = $transTime;
                 $payment->save();
 
                 // Mark invoice as complete and activate license
-                $invoice = $payment->invoice;
-                if ($invoice && $invoice->status === 'pending') {
-                    $invoice->update([
-                        'status' => 'complete',
-                        'paid_at' => $transTime,
-                    ]);
+                $invoice->update([
+                    'status' => 'complete',
+                    'paid_at' => $transTime,
+                ]);
 
-                    // Apply Strict Expiry Anchor Rule
-                    $tenant = $invoice->tenant;
-                    $license = $this->getOrInitLicense($tenant);
-                    $this->applyLicenseRenewal($license, $invoice);
+                // Apply Strict Expiry Anchor Rule
+                $tenant = $invoice->tenant;
+                $license = $this->getOrInitLicense($tenant);
+                $this->applyLicenseRenewal($license, $invoice);
 
-                    // Collect SMS data to send AFTER the transaction commits
-                    $smsData = [
-                        'tenant' => $tenant,
-                        'invoice' => $invoice,
-                        'phone' => $payment->phone_number,
-                        'receipt' => $receipt,
-                    ];
+                // Collect SMS data to send AFTER the transaction commits
+                $smsData = [
+                    'tenant' => $tenant,
+                    'invoice' => $invoice,
+                    'phone' => $payment->phone_number,
+                    'receipt' => $receipt,
+                ];
 
-                    Log::info("[Platform Licensing] License renewed via M-Pesa callback. Invoice=[{$invoice->invoice_number}] Receipt=[{$receipt}]");
-                }
+                Log::info("[Platform Licensing] License renewed via M-Pesa callback. Invoice=[{$invoice->invoice_number}] Receipt=[{$receipt}]");
             } else {
                 $cancelCodes = [1032, 1037];
                 $payment->status = in_array($resultCode, $cancelCodes) ? 'cancelled' : 'failed';

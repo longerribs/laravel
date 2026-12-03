@@ -13,7 +13,7 @@ That executes the scheduled jobs that are registered in routes/console.php, incl
 - `sms:process-pending --limit=50`
 - `pppoe:lifecycle-tick` (daily at 05:00 UTC)
 - `billing:notify-overdue-invoices --limit=500` (daily at 06:00 UTC)
-- `platform:process-licensing` (daily at 06:15 UTC)
+- `platform:process-licensing` (daily at 06:15 UTC) — also attaches unallocated ELARA AI metered usage to newly generated platform invoices; existing pending invoices are left unchanged.
 
 ### If you want to test the SMS fallback directly
 Run the command itself:

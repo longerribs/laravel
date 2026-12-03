@@ -275,12 +275,46 @@ Behavior:
 
 - Calls `PlatformLicensingService::processDailyBillingCycles`.
 - Generates upcoming 5-day platform license invoices, dispatches SMS alerts, and evaluates expired licenses.
+- Attaches unallocated ELARA AI metered usage to each newly generated invoice as an `elara_ai` line item (`PlatformLicensingService::attachAiLineItem`).
 - Prints invoices generated and licenses expired.
+
+ELARA AI billing details:
+
+- Usage is recorded cumulatively per `(tenant_id, month_key)` in `ai_tenant_monthly_usage`; invoice items are allocation history, not a reset of the usage row.
+- Only the **delta** between cumulative usage and all prior AI allocations is billed, so later chat usage is not lost or double-billed.
+- AI usage is attached **only when this command generates a new invoice**. An existing pending invoice is returned unchanged; later AI usage rolls to the next invoice cycle.
+- If AI billing has nothing to allocate, a KES 0.00 `elara_ai` line may still be added.
+- Usage rows with an ambiguous legacy AI line (missing `month_key`) can block allocation for that tenant until reconciled — see `ai:reconcile-invoice-allocations` below.
 
 Notes:
 
 - No options and no dry-run.
 - Scheduled daily at `06:15` UTC (09:15 EAT).
+
+### `ai:reconcile-invoice-allocations`
+
+Reports or safely links legacy `elara_ai` invoice items to their monthly usage rows. Dry-run by default; not scheduled.
+
+```powershell
+php artisan ai:reconcile-invoice-allocations
+php artisan ai:reconcile-invoice-allocations --apply
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--apply` | off (dry-run) | Link unambiguous legacy AI invoice items to their usage rows |
+
+Behavior:
+
+- Reports safe, ambiguous, unmatched, already-linked, and duplicate-cycle counts.
+- `--apply` links only unambiguous legacy items; ambiguous items are left untouched.
+- Exits non-zero when unresolved items or duplicate tenant/cycle invoices remain.
+- Run it before or after enabling AI allocation on a database with historical ELARA AI invoice items.
+
+Notes:
+
+- No external side effects; writes only when `--apply` is passed.
+- Production reconciliation and rollout are still outstanding.
 
 ---
 
@@ -361,7 +395,7 @@ Defined in `routes/console.php`. Application timezone is `UTC` (`config/app.php`
 | `sms:process-pending --limit=50` | every 2 minutes | continuous | continuous | Retry pending SMS |
 | `pppoe:lifecycle-tick` | daily | 05:00 | 08:00 | Advance PPPoE lifecycle, send lifecycle SMS |
 | `billing:notify-overdue-invoices --limit=500` | daily | 06:00 | 09:00 | Mark invoices overdue, queue reminders |
-| `platform:process-licensing` | daily | 06:15 | 09:15 | License invoices and expiry evaluation |
+| `platform:process-licensing` | daily | 06:15 | 09:15 | License invoices, ELARA AI usage line items, and expiry evaluation |
 | `ai:prune-messages` | daily | 03:15 | 06:15 | Delete expired AI chat messages |
 
 Runner commands:
@@ -393,7 +427,8 @@ Production crontab entry (from `routes/console.php`):
 | `hotspot:sync` | no | yes | Writes FreeRADIUS tables |
 | `hotspot:profile` | n/a (read-only) | no | RouterOS read |
 | `app:refresh-hotspot-files` | no | no | Overwrites `public/hotspot` files |
-| `platform:process-licensing` | no | yes | Generates invoices, SMS alerts |
+| `platform:process-licensing` | no | yes | Generates invoices (including ELARA AI lines), SMS alerts |
+| `ai:reconcile-invoice-allocations` | default dry-run | yes (`--apply`) | None |
 | `ai:prune-messages` | `--dry-run` | yes (deletes) | None |
 | `docs:scrape` | no | yes (upsert) | Outbound HTTP fetch |
 | `inspire` | n/a | no | None |

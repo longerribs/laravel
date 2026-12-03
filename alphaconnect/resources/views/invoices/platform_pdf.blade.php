@@ -223,6 +223,18 @@
                     <tr>
                         <td>
                             <strong>{{ $item->description }}</strong>
+                            @if ($item->service_type === 'elara_ai' && is_array($item->metadata))
+                                <div style="margin-top: 4px; color: #64748b; font-size: 11px;">
+                                    @if (!empty($item->metadata['month_key']))
+                                        Usage month: {{ $item->metadata['month_key'] }}.
+                                    @endif
+                                    @if (isset($item->metadata['allocated_total_tokens']))
+                                        Allocated: {{ number_format((int) $item->metadata['allocated_total_tokens']) }} tokens across {{ number_format((int) ($item->metadata['allocated_queries_count'] ?? 0)) }} requests.
+                                    @elseif (!empty($item->metadata['is_free_tier']))
+                                        Included credits used: {{ (int) ($item->metadata['free_credits_used'] ?? 0) }}/{{ (int) ($item->metadata['free_credits_total'] ?? 0) }}.
+                                    @endif
+                                </div>
+                            @endif
                         </td>
                         <td style="color: #64748b; text-transform: capitalize;">
                             {{ str_replace('_', ' ', $item->service_type) }}

@@ -166,6 +166,8 @@ const formatCurrency = (amount) => {
     return 'KES ' + Number(amount || 0).toLocaleString('en-KE', { minimumFractionDigits: 2 });
 };
 
+const aiInvoiceItems = (invoice) => (invoice.items || []).filter((item) => item.service_type === 'elara_ai');
+
 // ── Human-Readable Date Formatters ────────────────────────────
 const parseDate = (val) => {
     if (!val) return null;
@@ -457,6 +459,13 @@ const drawerTitle = computed(() => {
                         </td>
                         <td class="td-brand">
                             {{ formatCurrency(inv.total_amount_kes) }}
+                            <div v-for="item in aiInvoiceItems(inv)" :key="item.id" class="mt-1 text-[10px] font-normal leading-snug text-[var(--text-muted)]">
+                                ELARA AI {{ item.metadata?.month_key || '' }}
+                                <template v-if="item.metadata?.allocated_total_tokens">
+                                    · +{{ Number(item.metadata.allocated_total_tokens).toLocaleString() }} tokens
+                                </template>
+                                · {{ formatCurrency(item.amount_kes) }}
+                            </div>
                         </td>
                         <td>
                             <span 

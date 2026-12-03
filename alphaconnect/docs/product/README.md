@@ -42,7 +42,7 @@ Technical references belong in [technical documentation](../technical/README.md)
 
 - [Send SMS to subscribers](01-guides/sending-sms-to-subscribers.md)
 - [Use ELARA AI](01-guides/using-elara-ai.md)
-- [ELARA AI billing](01-guides/elara-ai-billing.md)
+- [ELARA AI billing and limits](01-guides/elara-ai-billing.md)
 
 ## Coverage Note
 

@@ -72,6 +72,9 @@ A free message is used only when ELARA finishes a complete answer.
 > [!TIP]
 > Use your free messages for quick how-to questions. ELARA is fastest and most useful when asked one clear question at a time.
 
+> [!NOTE]
+> Suggested questions use your allowance too. When ELARA creates a new set of suggested follow-up questions, it uses one AI credit. Suggestions that are still saved from a moment ago are free to open again.
+
 ---
 
 ### When Your Free Messages Run Out
@@ -108,7 +111,7 @@ To keep ELARA responsive for everyone, there are fair-use limits:
 
 - Each person can send up to **10 messages per minute**.
 - Each workspace can send up to **120 messages per minute** in total.
-- Suggested questions are limited separately.
+- Suggested questions have their own rate limit. A new set of suggestions uses one AI credit, while suggestions still in the cache are free.
 
 If you send messages too quickly, ELARA shows a **"Too many requests"** message. Wait about a minute and try again. Rate limits are separate from your free messages, and waiting never uses a credit.
 

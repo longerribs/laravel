@@ -38,9 +38,6 @@ class PlatformBillingController extends Controller
             if ($daysToExpiry <= config('licensing.invoice_lead_days', 5) || $license->isExpired()) {
                 $pendingInvoice = $this->licensingService->generateUpcomingInvoice($tenant);
             }
-        } elseif (! $pendingInvoice->items->contains('service_type', 'elara_ai')) {
-            $this->licensingService->attachAiLineItem($pendingInvoice, $tenant);
-            $pendingInvoice->load('items');
         }
 
         $usdToKesRate = $pendingInvoice
