@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\InvoiceSettlementConflictException;
 use App\Models\PlatformInvoice;
 use App\Models\Tenant;
 use App\Services\Licensing\PlatformLicensingService;
@@ -39,6 +40,24 @@ class PlatformInvoiceController extends Controller
 
         $invoices = $query->paginate(10)->withQueryString();
 
+        $pendingTrueUpTotal = 0.0;
+        $invoices->getCollection()->transform(function (PlatformInvoice $inv) use ($tenant, &$pendingTrueUpTotal) {
+            if ($inv->status === 'pending') {
+                try {
+                    $quote = $this->licensingService->quoteAiUsageForInvoice($inv, $tenant);
+                    $inv->setAttribute('ai_true_up_kes', (float) $quote['ai_true_up_kes']);
+                    $inv->setAttribute('initial_quote', $quote);
+                    $inv->ai_metered_amount_kes = $quote['total_ai_kes'];
+                    $inv->total_amount_kes = $quote['new_total_kes'];
+                    $pendingTrueUpTotal += (float) $quote['ai_true_up_kes'];
+                } catch (InvoiceSettlementConflictException) {
+                    // Keep persisted values when invoice cannot be quoted
+                }
+            }
+
+            return $inv;
+        });
+
         return Inertia::render('Invoices/PlatformInvoices', [
             'invoices' => $invoices,
             'filters' => [
@@ -46,9 +65,9 @@ class PlatformInvoiceController extends Controller
                 'search' => $search ?? '',
             ],
             'summary' => [
-                'total_billed' => (float) PlatformInvoice::where('tenant_id', $tenant->id)->sum('total_amount_kes'),
+                'total_billed' => (float) PlatformInvoice::where('tenant_id', $tenant->id)->sum('total_amount_kes') + $pendingTrueUpTotal,
                 'total_paid' => (float) PlatformInvoice::where('tenant_id', $tenant->id)->where('status', 'complete')->sum('total_amount_kes'),
-                'total_pending' => (float) PlatformInvoice::where('tenant_id', $tenant->id)->where('status', 'pending')->sum('total_amount_kes'),
+                'total_pending' => (float) PlatformInvoice::where('tenant_id', $tenant->id)->where('status', 'pending')->sum('total_amount_kes') + $pendingTrueUpTotal,
             ],
             'company' => config('licensing.company'),
         ]);

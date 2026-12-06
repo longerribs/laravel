@@ -2,6 +2,7 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
@@ -32,6 +33,22 @@ Schedule::command('billing:notify-overdue-invoices --limit=500')->dailyAt('06:00
 
 // Generate upcoming platform license invoices and evaluate expired licenses.
 Schedule::command('platform:process-licensing')->dailyAt('06:15');
+
+// Finalize any unbilled ELARA AI usage for already-expired or failed-STK expired tenants.
+Schedule::command('ai:finalize-expired-usage --apply')
+    ->dailyAt('06:30')
+    ->withoutOverlapping()
+    ->onFailure(function (): void {
+        Log::channel('platform_licensing_ai_billing')->error('[ELARA AI Billing] Scheduled ai:finalize-expired-usage --apply failed (anomalies or execution error).');
+    });
+
+// Reconcile safe legacy ELARA AI invoice item allocations weekly; alerts on ambiguous/unmatched items.
+Schedule::command('ai:reconcile-invoice-allocations --apply')
+    ->weeklyOn(0, '06:45')
+    ->withoutOverlapping()
+    ->onFailure(function (): void {
+        Log::channel('platform_licensing_ai_billing')->error('[ELARA AI Billing] Scheduled ai:reconcile-invoice-allocations --apply failed (ambiguous/unmatched items or duplicate cycles).');
+    });
 
 // Remove retained AI chat content daily; the command supports --dry-run for review.
 Schedule::command('ai:prune-messages')->dailyAt('03:15');

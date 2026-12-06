@@ -5,6 +5,7 @@ import DashboardHeroCard from '@/Components/DashboardHeroCard.vue';
 import StatCard from '@/Components/StatCard.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import TenantProvisioningStatus from '@/Components/TenantProvisioningStatus.vue';
+import { usePlatformInvoiceQuote } from '@/composables/usePlatformInvoiceQuote';
 
 const ActivityFeedCard = defineAsyncComponent(() => import('@/Components/ActivityFeedCard.vue'));
 const Sidepanel = defineAsyncComponent(() => import('@/Components/Sidepanel.vue'));
@@ -129,8 +130,20 @@ const triggerAutoReload = () => {
     }, 1000);
 };
 
-const openExpiredPayment = () => {
-    if (!props.pendingPlatformInvoice) return;
+const {
+    invoice: expiredInvoice,
+    quoteLoading,
+    quoteError,
+    quoteData,
+    amountChangedNotice,
+    fetchQuote,
+    startQuotePolling,
+    stopQuotePolling,
+    applyAmountChangedQuote,
+} = usePlatformInvoiceQuote(() => props.pendingPlatformInvoice);
+
+const openExpiredPayment = async () => {
+    if (!expiredInvoice.value) return;
     expiredPaymentMethod.value = 'mpesa';
     expiredPhoneNumber.value = '';
     paymentState.value = 'idle';
@@ -142,6 +155,8 @@ const openExpiredPayment = () => {
         autoReloadTimer.value = null;
     }
     showExpiredPaymentDrawer.value = true;
+    await fetchQuote();
+    startQuotePolling(() => showExpiredPaymentDrawer.value && paymentState.value === 'idle' && !isSubmitting.value);
 };
 
 const closeDrawer = () => {
@@ -149,6 +164,7 @@ const closeDrawer = () => {
         clearInterval(autoReloadTimer.value);
         autoReloadTimer.value = null;
     }
+    stopQuotePolling();
     stopPolling();
     showExpiredPaymentDrawer.value = false;
     if (paymentState.value === 'completed') {
@@ -157,19 +173,21 @@ const closeDrawer = () => {
 };
 
 const submitExpiredPayment = async () => {
-    if (!props.pendingPlatformInvoice || isSubmitting.value) return;
+    if (!expiredInvoice.value || isSubmitting.value || quoteLoading.value) return;
 
     paymentError.value = '';
+    amountChangedNotice.value = '';
     isSubmitting.value = true;
 
     const payload = {
         payment_method: expiredPaymentMethod.value,
         phone_number: expiredPhoneNumber.value,
+        quoted_total_kes: quoteData.value?.quoted_total_kes ?? expiredInvoice.value.total_amount_kes,
         _token: document.querySelector('meta[name="csrf-token"]')?.content,
     };
 
     try {
-        const response = await fetch(route('platform.invoices.pay', props.pendingPlatformInvoice.id), {
+        const response = await fetch(route('platform.invoices.pay', expiredInvoice.value.id), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -180,6 +198,12 @@ const submitExpiredPayment = async () => {
         });
 
         const data = await response.json();
+
+        if (response.status === 409 && data.code === 'amount_changed') {
+            applyAmountChangedQuote(data.quote, data.message);
+            paymentState.value = 'idle';
+            return;
+        }
 
         if (!response.ok || !data.success) {
             paymentError.value = data.message || 'Payment initiation failed. Please try again.';
@@ -223,7 +247,7 @@ const startPolling = () => {
         attempts++;
 
         try {
-            const response = await fetch(route('platform.invoices.payment_status', props.pendingPlatformInvoice.id), {
+            const response = await fetch(route('platform.invoices.payment_status', expiredInvoice.value.id), {
                 headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             });
             const data = await response.json();
@@ -634,23 +658,23 @@ onMounted(() => {
                     </div>
 
                     <!-- Invoice Details Box with Glassmorphic Inset -->
-                    <div v-if="pendingPlatformInvoice" class="invoice-summary-box p-4 rounded-2xl mb-6 space-y-2.5 relative z-10 shadow-lg">
+                    <div v-if="expiredInvoice" class="invoice-summary-box p-4 rounded-2xl mb-6 space-y-2.5 relative z-10 shadow-lg">
                         <div class="flex justify-between items-center text-xs">
                             <span class="text-[var(--text-muted)]">Renewal Invoice:</span>
-                            <span class="font-mono-code font-bold text-[var(--text-main)]">#{{ pendingPlatformInvoice.invoice_number }}</span>
+                            <span class="font-mono-code font-bold text-[var(--text-main)]">#{{ expiredInvoice.invoice_number }}</span>
                         </div>
                         <div class="flex justify-between items-center text-xs">
                             <span class="text-[var(--text-muted)]">Billing Cycle:</span>
-                            <span class="font-mono-code text-[var(--text-main)]">{{ pendingPlatformInvoice.billing_cycle_start }} &rarr; {{ pendingPlatformInvoice.billing_cycle_end }}</span>
+                            <span class="font-mono-code text-[var(--text-main)]">{{ expiredInvoice.billing_cycle_start }} &rarr; {{ expiredInvoice.billing_cycle_end }}</span>
                         </div>
                         <div class="flex justify-between items-center text-xs">
                             <span class="text-[var(--text-muted)]">Exchange rate:</span>
-                            <span class="font-mono-code text-[var(--text-muted)]">1 USD = KES {{ Number(pendingPlatformInvoice.exchange_rate).toFixed(2) }}</span>
+                            <span class="font-mono-code text-[var(--text-muted)]">1 USD = KES {{ Number(expiredInvoice.exchange_rate).toFixed(2) }}</span>
                         </div>
                         <div class="flex justify-between items-center border-t border-[var(--border-card)] pt-2.5 mt-2.5">
                             <span class="text-xs font-semibold text-[var(--text-main)]">Total Renewal Due:</span>
                             <span class="text-2xl font-black font-mono-code text-[var(--brand)]">
-                                {{ formatCurrency(pendingPlatformInvoice.total_amount_kes) }}
+                                {{ formatCurrency(expiredInvoice.total_amount_kes) }}
                             </span>
                         </div>
                     </div>
@@ -1011,9 +1035,9 @@ onMounted(() => {
 
         <!-- Plan renewal payment -->
         <Sidepanel 
-            :show="showExpiredPaymentDrawer && !!pendingPlatformInvoice" 
+            :show="showExpiredPaymentDrawer && !!expiredInvoice" 
             :title="drawerTitle"
-            :subtitle="pendingPlatformInvoice ? `Pay invoice #${pendingPlatformInvoice.invoice_number} to restore access` : ''"
+            :subtitle="expiredInvoice ? `Pay invoice #${expiredInvoice.invoice_number} to restore access` : ''"
             width="max-w-md"
             position="center"
             @close="closeDrawer"
@@ -1024,23 +1048,44 @@ onMounted(() => {
                 </div>
             </template>
 
-            <div v-if="pendingPlatformInvoice" class="space-y-5">
+            <div v-if="expiredInvoice" class="space-y-5">
                 <!-- Renewal Invoice Summary Card -->
                 <div class="invoice-summary-box p-4 rounded-xl">
                     <div class="flex justify-between items-center text-xs mb-2">
                         <span class="text-[var(--text-muted)]">Invoice:</span>
-                        <span class="font-mono-code text-[var(--text-main)] font-semibold">#{{ pendingPlatformInvoice.invoice_number }}</span>
+                        <span class="font-mono-code text-[var(--text-main)] font-semibold">#{{ expiredInvoice.invoice_number }}</span>
                     </div>
                     <div class="flex justify-between items-center text-xs mb-2">
                         <span class="text-[var(--text-muted)]">Billing Cycle:</span>
-                        <span class="text-[var(--text-main)] font-mono-code">{{ pendingPlatformInvoice.billing_cycle_start }} &rarr; {{ pendingPlatformInvoice.billing_cycle_end }}</span>
+                        <span class="text-[var(--text-main)] font-mono-code">{{ expiredInvoice.billing_cycle_start }} &rarr; {{ expiredInvoice.billing_cycle_end }}</span>
                     </div>
+                    <div v-if="quoteLoading" class="flex items-center gap-2 text-xs text-amber-500 py-2 border-t border-[var(--border-card)] mt-2">
+                        <Loader2 class="w-3.5 h-3.5 animate-spin" />
+                        <span>Checking latest AI usage...</span>
+                    </div>
+                    <template v-else-if="quoteData">
+                        <div class="flex justify-between items-center text-xs pt-2 mt-2 border-t border-[var(--border-card)]">
+                            <span class="text-[var(--text-muted)]">Base license:</span>
+                            <span class="font-mono-code text-[var(--text-main)]">{{ formatCurrency(quoteData.base_license_kes) }}</span>
+                        </div>
+                        <div class="flex justify-between items-center text-xs mt-1">
+                            <span class="text-[var(--text-muted)]">ELARA AI usage (to cutoff):</span>
+                            <span class="font-mono-code text-[var(--text-main)]">{{ formatCurrency(quoteData.total_ai_kes) }}</span>
+                        </div>
+                    </template>
                     <div class="flex justify-between items-center border-t border-[var(--border-card)] pt-2 mt-2">
                         <span class="text-xs text-[var(--text-muted)]">Total Renewal Due:</span>
                         <span class="text-lg font-bold font-mono-code text-[var(--brand)]">
-                            {{ formatCurrency(pendingPlatformInvoice.total_amount_kes) }}
+                            {{ formatCurrency(expiredInvoice.total_amount_kes) }}
                         </span>
                     </div>
+                </div>
+
+                <div v-if="amountChangedNotice" class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-500">
+                    {{ amountChangedNotice }}
+                </div>
+                <div v-if="quoteError" class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500">
+                    {{ quoteError }}
                 </div>
 
                 <!-- STATE 1: IDLE / METHOD SELECTION -->
@@ -1188,8 +1233,8 @@ onMounted(() => {
                         v-if="paymentState === 'idle'"
                         type="button" 
                         @click="submitExpiredPayment" 
-                        :disabled="isSubmitting"
-                        class="oled-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 font-bold"
+                        :disabled="isSubmitting || quoteLoading"
+                        class="oled-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
                         <span>{{ expiredPaymentMethod === 'demo' ? 'Confirm test payment' : 'Send M-Pesa prompt' }}</span>

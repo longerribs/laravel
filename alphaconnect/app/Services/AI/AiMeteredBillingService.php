@@ -4,7 +4,9 @@ namespace App\Services\AI;
 
 use App\Models\AiTenantMonthlyUsage;
 use App\Models\AiUsageReservation;
+use App\Models\PlatformInvoice;
 use App\Models\Tenant;
+use App\Models\TenantLicense;
 use App\Services\Licensing\FxRateService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -111,6 +113,10 @@ class AiMeteredBillingService
 
         return DB::transaction(function () use ($tenant, $userId, $monthKey): ?AiUsageReservation {
             $lockedTenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->id);
+            if (! $this->hasActiveLicenseForUsage($lockedTenant)) {
+                return null;
+            }
+
             $usage = AiTenantMonthlyUsage::where('tenant_id', $tenant->id)
                 ->where('month_key', $monthKey)
                 ->lockForUpdate()
@@ -199,6 +205,16 @@ class AiMeteredBillingService
                 return null;
             }
 
+            if (! $this->hasActiveLicenseForUsage($tenant)) {
+                $lockedReservation->update(['status' => AiUsageReservation::STATUS_RELEASED]);
+                Log::channel('platform_licensing_ai_billing')->info('Released ELARA AI reservation because tenant license is inactive or expired', [
+                    'tenant_id' => $tenant->id,
+                    'reservation_id' => $lockedReservation->id,
+                ]);
+
+                return null;
+            }
+
             $usage = AiTenantMonthlyUsage::query()
                 ->where('tenant_id', $tenant->id)
                 ->where('month_key', $lockedReservation->month_key)
@@ -269,7 +285,7 @@ class AiMeteredBillingService
             $usage->save();
             $lockedReservation->update(['status' => AiUsageReservation::STATUS_COMPLETED]);
 
-            Log::info('Finalized ELARA AI Usage', [
+            Log::channel('platform_licensing_ai_billing')->info('Finalized ELARA AI Usage', [
                 'tenant_id' => $tenant->id,
                 'is_free_tier' => false,
                 'tokens' => $promptTokens + $completionTokens,
@@ -286,6 +302,38 @@ class AiMeteredBillingService
                 'cost_kes' => $costDetails['cost_kes'],
             ];
         }, attempts: 3);
+    }
+
+    private function hasActiveLicenseForUsage(Tenant $tenant): bool
+    {
+        $license = TenantLicense::query()
+            ->where('tenant_id', $tenant->id)
+            ->lockForUpdate()
+            ->first();
+
+        if (! $license) {
+            return true;
+        }
+
+        if (in_array($license->status, ['expired', 'cancelled'], true)) {
+            return false;
+        }
+
+        if ($license->status === 'trial' && $license->trial_ends_at && $license->trial_ends_at->isPast()) {
+            $hasPaidInvoice = PlatformInvoice::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('status', 'complete')
+                ->where('billing_cycle_end', '>', now())
+                ->exists();
+
+            return $hasPaidInvoice;
+        }
+
+        if ($license->status === 'active' && $license->current_period_ends_at && $license->current_period_ends_at->isPast()) {
+            return false;
+        }
+
+        return true;
     }
 
     private function maximumRequestCostKes(float $multiplier): float
@@ -334,7 +382,7 @@ class AiMeteredBillingService
                     return (float) $fx['rate'];
                 }
             } catch (\Throwable $e) {
-                Log::warning('Failed resolving FX rate via FxRateService, using fallback', [
+                Log::channel('platform_licensing_ai_billing')->warning('Failed resolving FX rate via FxRateService, using fallback', [
                     'error' => $e->getMessage(),
                 ]);
             }

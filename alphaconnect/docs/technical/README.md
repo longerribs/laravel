@@ -19,15 +19,6 @@ Audience: developers and system administrators. These pages describe implementat
 
 ## Modules
 
-- [AI assistant quota and message retention](03-modules/ai-assistant.md)
-
-### Analytics
-
-- [Analytics overview](03-modules/analytics/analytics.md)
-- [Calculation and benchmark notes](03-modules/analytics/ANALYTICS_CALCULATION_AND_INDUSTRY_BENCHMARK.md)
-- [Analytics research](03-modules/analytics/analticsresearch.md)
-- [Analytics remediation plan](03-modules/analytics/ANALYTICS_REMEDIATION_PLAN.md)
-
 ### Hotspot
 
 - [MikroTik Hotspot servlet pages](03-modules/hotspot/HotSpot%20servlet%20pages.md)
@@ -42,7 +33,6 @@ Audience: developers and system administrators. These pages describe implementat
 - [Learning and local setup notes](06-operations/learning_pathway.md)
 - [Hotspot bundle deployment](06-operations/Deploy%20Hotspot%20Bundle.md)
 - [Implementation reviews](06-operations/reviews/README.md)
-- [Security audit report](06-operations/security/security%20audit%20report.md)
 
 ## Documentation Website
 
@@ -55,7 +45,6 @@ VitePress publishes Markdown pages under the full `docs/` tree. Product guides a
 ## Decisions and Roadmap
 
 - [Implementation roadmap](08-decisions/roadmap_next_steps.md)
-- [ShadCN-Vue adoption plan](08-decisions/shadcn-vue-adoption-plan.md)
 
 ## Working Notes and Proposals
 

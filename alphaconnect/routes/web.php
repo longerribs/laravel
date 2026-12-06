@@ -195,6 +195,7 @@ Route::middleware(['auth', 'verified', 'license.active'])->group(function () {
     Route::get('/billing', [PlatformBillingController::class, 'index'])->name('billing.index');
     Route::get('/invoices', [PlatformInvoiceController::class, 'index'])->name('platform.invoices.index');
     Route::get('/invoices/{invoice}/download-pdf', [PlatformInvoiceController::class, 'downloadPdf'])->name('platform.invoices.pdf');
+    Route::post('/invoices/{invoice}/ai-quote', [PlatformBillingController::class, 'aiQuote'])->name('platform.invoices.ai_quote');
     Route::post('/invoices/{invoice}/pay', [PlatformBillingController::class, 'pay'])->name('platform.invoices.pay');
     Route::get('/invoices/{invoice}/payment-status', [PlatformBillingController::class, 'paymentStatus'])->name('platform.invoices.payment_status');
 

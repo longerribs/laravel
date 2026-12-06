@@ -16,7 +16,7 @@ Stage 1 — Free Tier
 Stage 2 — Pay-as-you-go (optional)
   After the free messages run out, each additional completed
   answer costs a small amount based on the actual tokens used.
-  This is added to your monthly invoice.
+  This is added to your next platform invoice.
 ```
 
 Both stages reset at the start of each calendar month. The billing month follows **UTC**, so the reset happens at the same moment for every workspace regardless of local time.
@@ -28,8 +28,9 @@ ELARA reserves room for a request before it starts, then confirms the charge onl
 - **Completed answer** → uses one free message, or is added to metered usage.
 - **Provider error, timeout, or interrupted stream** → the reservation is released and **nothing is charged**.
 - **Partial answer** → removed from the conversation and not charged.
+- **Licence expires during the answer** → the reservation is released and **nothing is charged**.
 
-This prevents a dropped connection or failed request from using up your allowance.
+This prevents a dropped connection, failed request, or expired licence from using up your allowance.
 
 ### What Uses One Credit
 
@@ -128,21 +129,23 @@ The bottom of the ELARA chat widget shows a small status bar:
 |---|---|
 | **Free Plan • 14 questions left** | Still on the free tier, 14 messages left |
 | **14 free queries remaining before metered billing begins** | 80% of the free allowance is used |
-| **Metered usage active • KES 23.40 accrued on cycle** | Free tier used up; KES 23.40 charged this month |
+| **Metered usage active • KES 23.40 accrued on cycle** | Free tier used up; KES 23.40 will be added to your next invoice |
 | **Approaching monthly AI ceiling (KES 1,820 / KES 2,000)** | Metered cost is at 80% of the monthly limit |
 | **Monthly AI budget limit reached (KES 2,000)** | ELARA is paused for the rest of the month |
 
 ### On Your Invoice
 
-At the end of the month, any pay-as-you-go AI charges appear as their own line on your next platform invoice:
+Any pay-as-you-go AI charges appear as their own line on your next platform invoice:
 
 ```
-ALPHACONNECT Platform Invoice — November 2026
-  Platform License ..................  KES 1,500.00
-  ELARA AI (metered, 45 answers) ....  KES     8.39
-  ───────────────────────────────────────────────
-  Total .............................  KES 1,508.39
+ALPHACONNECT Platform Invoice (example)
+  Base licence .......................  KES   520.00
+  ELARA AI usage .....................  KES     8.39
+  ─────────────────────────────────────────────
+  Total ..............................  KES   528.39
 ```
+
+> Amounts are examples only. The base licence is converted from USD using the current exchange rate.
 
 The **Platform Invoices** list also shows the AI part under the invoice total, with the usage month, the new tokens added, and the AI amount. The printed invoice shows the usage month, the number of tokens, and the number of requests.
 
@@ -150,6 +153,35 @@ Two things to know:
 
 - **Only new usage is added.** If AI usage is billed more than once in a month, each invoice adds only the usage since your previous bill. The same usage is never charged twice.
 - **Free usage still appears.** If everything was covered by your monthly credits, the invoice shows an ELARA AI line at **KES 0.00** with the number of included credits used. It is a record, not a charge.
+
+## AI Usage Before You Renew
+
+Your renewal invoice is prepared **5 days before** your licence ends. It includes the AI usage recorded up to that moment. If your team keeps using ELARA during those five days, the newer usage is added when you pay.
+
+### The total can update before payment
+
+When you select **Pay and renew licence**, ALPHACONNECT checks the latest AI usage and shows:
+
+- **Base licence** — the platform licence amount;
+- **ELARA AI usage (to cutoff)** — all AI usage up to that moment;
+- **Total amount due** — the amount that will be requested on your phone.
+
+If the total changes again after you open the payment window — for example because someone used ELARA in the meantime — the payment pauses and you see a message such as “Your total changed because of additional AI usage. Please review and confirm again.” Review the new total and confirm the payment. No money is taken until you approve the prompt on your phone.
+
+The **Platform Invoices** list and the receipt also show the latest AI usage. For a pending invoice, the total you see updates as new AI usage is added. This is why the amount on screen can be higher than the amount on an invoice printed earlier.
+
+If a payment prompt is already waiting on your phone, wait for it to finish or expire before starting another. ALPHACONNECT will not start a second payment for the same invoice.
+
+### If your licence expires with AI usage unpaid
+
+Open **Platform Billing**. The invoice shown there combines the licence renewal and any unpaid AI usage, so **one payment renews the licence and settles the AI charges**.
+
+If an **ELARA AI usage true-up** invoice appears first, ALPHACONNECT replaces it with this combined renewal invoice as soon as you open **Platform Billing**. You do not need to pay the AI invoice separately.
+
+The only exception is when a payment prompt for the AI invoice is already waiting on your phone. Let that prompt finish or expire first, then open **Platform Billing** again to see the combined invoice.
+
+- ELARA stops answering while the licence is expired and shows a message asking you to renew.
+- If you do pay an AI-only true-up invoice, it settles the AI usage only and does not renew the licence. Open **Platform Billing** again to renew.
 
 ---
 
@@ -222,6 +254,15 @@ No. A free message is used only when ELARA completes an answer. Failed, timed-ou
 **Will the same AI usage be charged on two invoices?**
 No. Each invoice adds only the usage since your last bill. Usage that was already billed stays on the invoice where it first appeared.
 
+**Why did the total change when I clicked Pay?**
+The invoice was created up to five days earlier, and AI usage kept adding up. ALPHACONNECT includes the newer usage and asks you to confirm the updated total before sending the payment prompt.
+
+**Do I need to pay a separate AI invoice?**
+Usually no. AI usage is added to your renewal invoice. If your licence has expired, opening **Platform Billing** combines the unpaid AI usage and the renewal into one invoice, so one payment covers both. A separate AI-only invoice appears only briefly, or when a payment prompt for it is already in progress.
+
+**Why does ELARA say my licence has expired?**
+ELARA is included with the platform licence. Renew the licence from **Platform Billing** to restore it. Any unpaid AI usage is included in the renewal invoice, so one payment covers both.
+
 **What if I go over the spending limit by accident?**
 The system reserves budget before each answer and stops ELARA before the limit is exceeded. You will not be charged more than your set limit unless an owner or admin raises it first.
 
@@ -235,7 +276,7 @@ Not currently. The free tier and spending limit apply to the whole workspace.
 ELARA uses the most cost-effective Gemini Flash-Lite model available and falls back automatically if it is temporarily unavailable. The rate used for billing is always the model that actually answered.
 
 **How is the KES amount calculated?**
-The token cost in USD is converted using the current exchange rate and the platform price multiplier, then rounded to KES. The invoice shows the total for the month.
+The token cost in USD is converted using the current exchange rate and the platform price multiplier, then rounded to KES. Your invoice shows the amount billed for that period.
 
 ---
 

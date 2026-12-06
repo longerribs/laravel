@@ -72,6 +72,16 @@ return [
             'replace_placeholders' => true,
         ],
 
+        'platform_licensing_ai_billing' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/platform-licensing-ai-billing.log'),
+            'level' => env('LOG_LEVEL', 'debug'),
+            // Monthly rotation (Y-m); 4 monthly files guarantees >= 90 days retention.
+            'days' => env('PLATFORM_LICENSING_AI_BILLING_LOG_MONTHS', 4),
+            'tap' => [App\Logging\ColorizeErrorLogTap::class],
+            'replace_placeholders' => true,
+        ],
+
         'daily' => [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),

@@ -4,6 +4,7 @@ import { Head, router } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Sidepanel from '@/Components/Sidepanel.vue';
 import ReceiptPrinterModal from '@/Components/Billing/ReceiptPrinterModal.vue';
+import { usePlatformInvoiceQuote } from '@/composables/usePlatformInvoiceQuote';
 import { 
     Receipt, 
     Search, 
@@ -30,6 +31,18 @@ const props = defineProps({
 const searchQuery  = ref(props.filters?.search || '');
 const selectedStatus = ref(props.filters?.status || '');
 const selectedInvoiceForPayment = ref(null);
+const {
+    invoice: drawerInvoice,
+    quoteLoading,
+    quoteError,
+    quoteData,
+    amountChangedNotice,
+    fetchQuote,
+    startQuotePolling,
+    stopQuotePolling,
+    applyAmountChangedQuote,
+} = usePlatformInvoiceQuote(() => selectedInvoiceForPayment.value);
+
 const showPaymentDrawer = ref(false);
 const paymentMethod    = ref('mpesa');
 const phoneNumber      = ref('');
@@ -48,7 +61,7 @@ watch([searchQuery, selectedStatus], () => {
     );
 });
 
-const openPaymentDrawer = (invoice) => {
+const openPaymentDrawer = async (invoice) => {
     selectedInvoiceForPayment.value = invoice;
     paymentMethod.value  = 'mpesa';
     phoneNumber.value    = '';
@@ -57,9 +70,12 @@ const openPaymentDrawer = (invoice) => {
     stkMessage.value     = '';
     completedReceipt.value = '';
     showPaymentDrawer.value = true;
+    await fetchQuote();
+    startQuotePolling(() => showPaymentDrawer.value && paymentState.value === 'idle' && !isSubmitting.value);
 };
 
 const closeDrawer = () => {
+    stopQuotePolling();
     stopPolling();
     showPaymentDrawer.value = false;
     if (paymentState.value === 'completed') {
@@ -68,17 +84,19 @@ const closeDrawer = () => {
 };
 
 const submitPayment = async () => {
-    if (!selectedInvoiceForPayment.value || isSubmitting.value) return;
+    if (!drawerInvoice.value || isSubmitting.value || quoteLoading.value) return;
     paymentError.value = '';
+    amountChangedNotice.value = '';
     isSubmitting.value = true;
 
     const payload = {
         payment_method: paymentMethod.value,
         phone_number: phoneNumber.value,
+        quoted_total_kes: quoteData.value?.quoted_total_kes ?? drawerInvoice.value.total_amount_kes,
     };
 
     try {
-        const response = await fetch(route('platform.invoices.pay', selectedInvoiceForPayment.value.id), {
+        const response = await fetch(route('platform.invoices.pay', drawerInvoice.value.id), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -89,6 +107,12 @@ const submitPayment = async () => {
         });
 
         const data = await response.json();
+
+        if (response.status === 409 && data.code === 'amount_changed') {
+            applyAmountChangedQuote(data.quote, data.message);
+            paymentState.value = 'idle';
+            return;
+        }
 
         if (!response.ok || !data.success) {
             paymentError.value = data.message || 'Payment initiation failed.';
@@ -127,7 +151,7 @@ const startPolling = () => {
     pollingInterval = setInterval(async () => {
         attempts++;
         try {
-            const response = await fetch(route('platform.invoices.payment_status', selectedInvoiceForPayment.value.id), {
+            const response = await fetch(route('platform.invoices.payment_status', drawerInvoice.value.id), {
                 headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             });
             const data = await response.json();
@@ -513,9 +537,9 @@ const drawerTitle = computed(() => {
 
         <!-- Payment Drawer (STK Push Flow) -->
         <Sidepanel 
-            :show="showPaymentDrawer && !!selectedInvoiceForPayment" 
+            :show="showPaymentDrawer && !!drawerInvoice" 
             :title="drawerTitle"
-            :subtitle="`Settle invoice ${selectedInvoiceForPayment?.invoice_number} to renew AlphaConnect platform license`"
+            :subtitle="`Settle invoice ${drawerInvoice?.invoice_number} to renew AlphaConnect platform license`"
             width="max-w-md"
             position="center"
             @close="closeDrawer"
@@ -526,7 +550,7 @@ const drawerTitle = computed(() => {
                 </div>
             </template>
 
-            <div v-if="selectedInvoiceForPayment" class="space-y-5">
+            <div v-if="drawerInvoice" class="space-y-5">
 
                 <!-- SUCCESS STATE -->
                 <div v-if="paymentState === 'completed'" class="flex flex-col items-center py-8 gap-4 text-center">
@@ -601,40 +625,57 @@ const drawerTitle = computed(() => {
                     <div class="invoice-summary-box">
                         <div class="flex justify-between items-center text-xs mb-2">
                             <span class="text-[var(--text-muted)]">Invoice:</span>
-                            <span class="font-mono-code font-semibold text-[var(--text-main)]">{{ selectedInvoiceForPayment.invoice_number }}</span>
+                            <span class="font-mono-code font-semibold text-[var(--text-main)]">{{ drawerInvoice.invoice_number }}</span>
                         </div>
                         <div class="flex justify-between items-start text-xs mb-2">
                             <span class="text-[var(--text-muted)] pt-0.5">Billing Cycle:</span>
                             <div class="text-right">
-                                <div class="font-medium text-[var(--text-main)]">{{ formatCycleRange(selectedInvoiceForPayment.billing_cycle_start, selectedInvoiceForPayment.billing_cycle_end) }}</div>
+                                <div class="font-medium text-[var(--text-main)]">{{ formatCycleRange(drawerInvoice.billing_cycle_start, drawerInvoice.billing_cycle_end) }}</div>
                                 <div class="text-[10px] font-mono-code text-[var(--text-muted)]">00:00:00 &rarr; 23:59:59</div>
                             </div>
                         </div>
                         <div class="flex justify-between items-start text-xs mb-2">
                             <span class="text-[var(--text-muted)] pt-0.5">Invoice Date:</span>
                             <div class="text-right">
-                                <div class="font-medium text-[var(--text-main)]">{{ formatDate(selectedInvoiceForPayment.invoice_date) }}</div>
-                                <div v-if="formatExactTime(selectedInvoiceForPayment.created_at || selectedInvoiceForPayment.invoice_date)" class="text-[10px] font-mono-code text-[var(--brand)]">
-                                    {{ formatExactTime(selectedInvoiceForPayment.created_at || selectedInvoiceForPayment.invoice_date) }}
+                                <div class="font-medium text-[var(--text-main)]">{{ formatDate(drawerInvoice.invoice_date) }}</div>
+                                <div v-if="formatExactTime(drawerInvoice.created_at || drawerInvoice.invoice_date)" class="text-[10px] font-mono-code text-[var(--brand)]">
+                                    {{ formatExactTime(drawerInvoice.created_at || drawerInvoice.invoice_date) }}
                                 </div>
                             </div>
                         </div>
                         <div class="flex justify-between items-start text-xs mb-2">
                             <span class="text-[var(--text-muted)] pt-0.5">Billing Expiry (Due):</span>
                             <div class="text-right">
-                                <div class="font-bold text-amber-400">{{ formatDate(selectedInvoiceForPayment.due_date) }}</div>
-                                <div class="text-[10px] font-mono-code text-amber-400/80">{{ getDueExactTime(selectedInvoiceForPayment) }}</div>
+                                <div class="font-bold text-amber-400">{{ formatDate(drawerInvoice.due_date) }}</div>
+                                <div class="text-[10px] font-mono-code text-amber-400/80">{{ getDueExactTime(drawerInvoice) }}</div>
                             </div>
                         </div>
                         <div class="flex justify-between items-center text-xs mb-2">
                             <span class="text-[var(--text-muted)]">FX Rate:</span>
-                            <span class="font-mono-code text-[var(--text-main)]">${{ Number(selectedInvoiceForPayment.base_amount_usd).toFixed(2) }} @ {{ Number(selectedInvoiceForPayment.exchange_rate).toFixed(2) }} KES</span>
+                            <span class="font-mono-code text-[var(--text-main)]">${{ Number(drawerInvoice.base_amount_usd).toFixed(2) }} @ {{ Number(drawerInvoice.exchange_rate).toFixed(2) }} KES</span>
                         </div>
+                        <div v-if="quoteLoading" class="flex items-center gap-2 text-xs text-amber-500 py-2 border-t border-[var(--border-card)] mt-2">
+                            <Loader2 class="w-3.5 h-3.5 animate-spin" />
+                            <span>Checking latest AI usage...</span>
+                        </div>
+                        <template v-else-if="quoteData">
+                            <div class="flex justify-between items-center text-xs pt-2 mt-2 border-t border-[var(--border-card)]">
+                                <span class="text-[var(--text-muted)]">Base license:</span>
+                                <span class="font-mono-code text-[var(--text-main)]">{{ formatCurrency(quoteData.base_license_kes) }}</span>
+                            </div>
+                            <div class="flex justify-between items-center text-xs mt-1">
+                                <span class="text-[var(--text-muted)]">ELARA AI usage (to cutoff):</span>
+                                <span class="font-mono-code text-[var(--text-main)]">{{ formatCurrency(quoteData.total_ai_kes) }}</span>
+                            </div>
+                        </template>
                         <div class="flex justify-between items-center border-t border-[var(--border-card)] pt-2 mt-2">
                             <span class="text-xs text-[var(--text-muted)]">Total Due:</span>
-                            <span class="text-lg font-bold font-mono-code text-[var(--brand)]">{{ formatCurrency(selectedInvoiceForPayment.total_amount_kes) }}</span>
+                            <span class="text-lg font-bold font-mono-code text-[var(--brand)]">{{ formatCurrency(drawerInvoice.total_amount_kes) }}</span>
                         </div>
                     </div>
+
+                    <div v-if="amountChangedNotice" class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-500">{{ amountChangedNotice }}</div>
+                    <div v-if="quoteError" class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500">{{ quoteError }}</div>
 
                     <!-- Method Selector -->
                     <div class="space-y-3">
@@ -677,7 +718,7 @@ const drawerTitle = computed(() => {
                         v-if="['idle','failed','cancelled'].includes(paymentState)"
                         type="button"
                         @click="() => { paymentState = 'idle'; paymentError = ''; submitPayment(); }"
-                        :disabled="isSubmitting || (paymentMethod === 'mpesa' && !phoneNumber)"
+                        :disabled="isSubmitting || quoteLoading || (paymentMethod === 'mpesa' && !phoneNumber)"
                         class="oled-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 disabled:opacity-50"
                     >
                         <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />

@@ -6,6 +6,7 @@ Source of truth:
 
 - Command classes: `app/Console/Commands/`
 - Scheduled tasks and closures: `routes/console.php`
+- Licensing/AI log channel: `config/logging.php` and `app/Logging/ColorizeErrorLogTap.php`
 - Registration: automatic command discovery plus `withRouting(commands: routes/console.php)` in `bootstrap/app.php`
 
 Always run commands from the project root:
@@ -261,11 +262,11 @@ Notes:
 
 ---
 
-## 5. Platform licensing
+## 5. Platform licensing and ELARA AI settlement
 
 ### `platform:process-licensing`
 
-Runs the daily SaaS platform licensing cycle.
+Runs the daily SaaS platform licensing cycle. This is the **primary automatic billing path** for platform licenses and final-period ELARA AI usage.
 
 ```powershell
 php artisan platform:process-licensing
@@ -274,26 +275,107 @@ php artisan platform:process-licensing
 Behavior:
 
 - Calls `PlatformLicensingService::processDailyBillingCycles`.
-- Generates upcoming 5-day platform license invoices, dispatches SMS alerts, and evaluates expired licenses.
-- Attaches unallocated ELARA AI metered usage to each newly generated invoice as an `elara_ai` line item (`PlatformLicensingService::attachAiLineItem`).
-- Prints invoices generated and licenses expired.
+- Generates the upcoming 5-day platform license invoice for each tenant whose expiry is within `licensing.invoice_lead_days` (default `5`) and whose period has not yet ended.
+- The generated invoice contains the base 30-day license line plus a **provisional** `elara_ai` line representing unbilled AI usage at the moment of generation (`metadata.provisional = true`).
+- When a license has passed its expiry, the command runs `finalizeExpiredTenantAiUsage()` **before** marking the license `expired`:
+  - appends the final AI true-up to an existing pending renewal invoice, or
+  - creates a dedicated AI-only final settlement invoice (`invoice_kind = ai_final_settlement`, base amount `0.00`) when no pending renewal invoice exists.
+- Skips expiry finalization when an STK payment is already pending for the invoice, to avoid changing an amount already sent to the customer.
+- Returns `invoices_generated`, `licenses_expired`, and `ai_finalized` from the service. The command prints invoices generated and licenses expired; `ai_finalized` is available from the service result but is not currently printed.
+- Dispatches invoice SMS when a new invoice is generated.
 
-ELARA AI billing details:
+ELARA AI billing model:
 
 - Usage is recorded cumulatively per `(tenant_id, month_key)` in `ai_tenant_monthly_usage`; invoice items are allocation history, not a reset of the usage row.
-- Only the **delta** between cumulative usage and all prior AI allocations is billed, so later chat usage is not lost or double-billed.
-- AI usage is attached **only when this command generates a new invoice**. An existing pending invoice is returned unchanged; later AI usage rolls to the next invoice cycle.
+- Only the **unbilled delta** is allocated:
+  `delta = cumulative total_cost_kes - sum of all non-cancelled elara_ai invoice items for that usage row`, including items already on the target invoice.
+- The AI line created at T−5 is a **provisional snapshot**, not the final bill. The remaining delta is settled:
+  - **at payment time** by `settleAiUsageForInvoice()` for both M-Pesa/STK and direct/demo payments, and
+  - **at expiry** by `finalizeExpiredTenantAiUsage()`.
+- Cancelled invoices are excluded from the "already billed" sum.
+- Zero-value legacy `elara_ai` items (for example a KES 0.00 free-tier marker) are ignored.
+- A **positive-value** legacy `elara_ai` item missing both `ai_tenant_monthly_usage_id` and `metadata.month_key` blocks allocation for that tenant until it is corrected with `ai:reconcile-invoice-allocations` plus manual data repair.
 - If AI billing has nothing to allocate, a KES 0.00 `elara_ai` line may still be added.
-- Usage rows with an ambiguous legacy AI line (missing `month_key`) can block allocation for that tenant until reconciled — see `ai:reconcile-invoice-allocations` below.
+
+Schedule and rationale:
+
+| Property | Value |
+| --- | --- |
+| Type | Automatic |
+| Schedule | Daily |
+| Time | `06:15` UTC (`09:15` EAT) |
+| Why automatic | It is the single runtime path for T−5 invoice generation, expiry AI finalization, and license expiry transitions. A missed run delays invoicing and leaves final AI usage unbilled for tenants who do not return. |
+| Defined in | `routes/console.php` |
 
 Notes:
 
 - No options and no dry-run.
-- Scheduled daily at `06:15` UTC (09:15 EAT).
+- Licensing, STK, payment-callback, renewal, and skipped-true-up messages are written to the monthly `platform_licensing_ai_billing` log (see [Scheduler logging](#scheduler-logging)).
+- Monitor this command's exit status. The production crontab discards output, so a failure is silent unless you watch the log file or add `onFailure` alerting.
+
+### `ai:finalize-expired-usage`
+
+Backfills and finalizes unbilled ELARA AI usage for tenants whose license is **already expired**. It runs automatically every day as a safety net and can also be run manually for review and recovery.
+
+```powershell
+php artisan ai:finalize-expired-usage            # dry run (default)
+php artisan ai:finalize-expired-usage --apply    # finalize
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--apply` | off (dry run) | Append the final AI true-up to a pending invoice, or create an AI-only final settlement invoice |
+
+Behavior:
+
+1. Flags duplicate `(tenant_id, billing_cycle_start, billing_cycle_end)` invoices and skips affected tenants.
+2. Scans `tenant_licenses.status = 'expired'`.
+3. Skips tenants with a pending STK payment.
+4. Skips tenants with ambiguous positive-value legacy AI items.
+5. Computes the unbilled delta with `computeUnbilledAiAllocations()`.
+6. Dry run prints `CANDIDATE tenant=... delta_kes=... cutoff=...`.
+7. With `--apply`, calls `finalizeExpiredTenantAiUsage()`:
+   - append to the latest pending `license_renewal` invoice, or
+   - create an `ai_final_settlement` invoice when none exists.
+8. Prints `no-delta`, `pending-payment`, `ambiguous`, and `duplicate cycle` counts.
+
+Output categories:
+
+```text
+CANDIDATE / FINALIZED tenant=... delta_kes=... cutoff=...
+PENDING_PAYMENT tenant=...
+AMBIGUOUS_LEGACY tenant=...
+SKIP_DUPLICATE_CYCLE tenant=...
+```
+
+Exit codes:
+
+| Code | Condition |
+| --- | --- |
+| `0` | No ambiguous legacy items and no duplicate cycles |
+| `1` | Ambiguous legacy items or duplicate cycles remain |
+
+Schedule and rationale:
+
+| Property | Value |
+| --- | --- |
+| Type | Automatic + manual |
+| Scheduled run | Daily at `06:30` UTC (`09:30` EAT) as `ai:finalize-expired-usage --apply`, with `withoutOverlapping()` |
+| When to run manually | After deployment, after scheduler downtime, after a license was auto-expired by a web request before the scheduler ran, or when an expired tenant still shows unbilled AI. Run without `--apply` first to preview candidates. |
+| Why automatic | Normal expiry is finalized by `platform:process-licensing`. The daily run covers historical/pre-deployment churn, missed runs, and edge cases, and is idempotent. |
+| Defined in | `routes/console.php` |
+
+Notes:
+
+- The scheduled run uses `--apply`. A non-zero exit (ambiguous legacy items or duplicate cycles) triggers the schedule's `onFailure` handler, which writes an error to the monthly `platform_licensing_ai_billing` log.
+- Idempotent: rerunning does not duplicate invoices or AI lines.
+- Only scans `status = 'expired'`. It does not process an `active` license whose period ended while the scheduler was down; the daily `platform:process-licensing` run handles that case.
+- No external side effects beyond invoice and usage rows.
+- `--apply` can create invoices for historical churned tenants. Review the dry-run candidate list before the first apply.
 
 ### `ai:reconcile-invoice-allocations`
 
-Reports or safely links legacy `elara_ai` invoice items to their monthly usage rows. Dry-run by default; not scheduled.
+Reports and, with `--apply`, safely links legacy `elara_ai` invoice items to their monthly usage rows. It is a **legacy data cleanup and diagnostic** command that also runs weekly as an automated integrity check.
 
 ```powershell
 php artisan ai:reconcile-invoice-allocations
@@ -302,19 +384,45 @@ php artisan ai:reconcile-invoice-allocations --apply
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--apply` | off (dry-run) | Link unambiguous legacy AI invoice items to their usage rows |
+| `--apply` | off (dry run) | Link unambiguous legacy AI invoice items to their usage rows |
 
 Behavior:
 
-- Reports safe, ambiguous, unmatched, already-linked, and duplicate-cycle counts.
-- `--apply` links only unambiguous legacy items; ambiguous items are left untouched.
-- Exits non-zero when unresolved items or duplicate tenant/cycle invoices remain.
-- Run it before or after enabling AI allocation on a database with historical ELARA AI invoice items.
+- Flags duplicate `(tenant_id, billing_cycle_start, billing_cycle_end)` invoice cycles.
+- Scans `elara_ai` items with no `ai_tenant_monthly_usage_id`.
+- Zero-value legacy items (for example a KES 0.00 free-tier marker) are reported as `ZERO_VALUE ... (ignored)` and do not fail the run. They cannot represent uncollected usage.
+- Positive-value items with a valid `metadata.month_key` and a matching usage row are reported as `SAFE`.
+- `--apply` links only those safe items.
+- Positive-value items missing `month_key` are reported as `AMBIGUOUS` and are **not** auto-fixed.
+- Items with a month but no matching usage row are reported as `UNMATCHED`.
+- Exits non-zero when ambiguous, unmatched, or duplicate-cycle records remain.
+
+Output categories:
+
+```text
+SAFE item=... invoice=... tenant=... month=... usage=... amount_kes=...
+AMBIGUOUS item=... invoice=... month=missing
+UNMATCHED item=... tenant=... month=...
+DUPLICATE item=... invoice=... usage=...
+ZERO_VALUE item=... invoice=... amount_kes=0.00 (ignored)
+DUPLICATE_CYCLE tenant=... start=... end=... count=...
+```
+
+Schedule and rationale:
+
+| Property | Value |
+| --- | --- |
+| Type | Automatic + manual |
+| Scheduled run | Weekly on Sunday at `06:45` UTC (`09:45` EAT) as `ai:reconcile-invoice-allocations --apply`, with `withoutOverlapping()` |
+| When to run manually | After deployment, before enabling billing on a database with historical AI items, after importing legacy invoices, or when `computeUnbilledAiAllocations()` logs a legacy-item warning. |
+| Why automatic | The weekly `--apply` run links newly safe legacy items and acts as an integrity alert: ambiguous, unmatched, or duplicate-cycle records make the command exit non-zero. It still cannot resolve those records automatically. |
+| Defined in | `routes/console.php` |
 
 Notes:
 
-- No external side effects; writes only when `--apply` is passed.
-- Production reconciliation and rollout are still outstanding.
+- No external side effects; writes only when `--apply` is passed (the scheduled run always uses `--apply`).
+- `--apply` does **not** resolve the ambiguous items that block allocation. Assign the missing `metadata.month_key` and/or `ai_tenant_monthly_usage_id` manually, then rerun. The weekly run only links safe items and reports the rest.
+- When the scheduled run exits non-zero, its `onFailure` handler writes an error to the monthly `platform_licensing_ai_billing` log.
 
 ---
 
@@ -395,8 +503,19 @@ Defined in `routes/console.php`. Application timezone is `UTC` (`config/app.php`
 | `sms:process-pending --limit=50` | every 2 minutes | continuous | continuous | Retry pending SMS |
 | `pppoe:lifecycle-tick` | daily | 05:00 | 08:00 | Advance PPPoE lifecycle, send lifecycle SMS |
 | `billing:notify-overdue-invoices --limit=500` | daily | 06:00 | 09:00 | Mark invoices overdue, queue reminders |
-| `platform:process-licensing` | daily | 06:15 | 09:15 | License invoices, ELARA AI usage line items, and expiry evaluation |
+| `platform:process-licensing` | daily | 06:15 | 09:15 | T−5 license invoices, provisional ELARA AI lines, expiry AI finalization, and license expiry |
+| `ai:finalize-expired-usage --apply` | daily | 06:30 | 09:30 | Safety-net finalization of unbilled AI for already-expired licenses |
+| `ai:reconcile-invoice-allocations --apply` | weekly (Sunday) | 06:45 | 09:45 | Link safe legacy AI items and alert on integrity anomalies |
 | `ai:prune-messages` | daily | 03:15 | 06:15 | Delete expired AI chat messages |
+
+Both AI maintenance commands are also available manually for a dry-run review:
+
+| Command | Automatic run | Manual use |
+| --- | --- | --- |
+| `ai:finalize-expired-usage` | Daily `06:30` UTC with `--apply` | Run without `--apply` to preview candidates before a manual apply. |
+| `ai:reconcile-invoice-allocations` | Weekly Sunday `06:45` UTC with `--apply` | Run without `--apply` to inspect; use `--apply` to link newly safe items. |
+
+> The two scheduled AI commands use `withoutOverlapping()`. Their failures are written to the monthly `platform_licensing_ai_billing` log through each schedule's `onFailure` handler.
 
 Runner commands:
 
@@ -416,6 +535,46 @@ Production crontab entry (from `routes/console.php`):
 
 ---
 
+## Scheduler logging
+
+Platform licensing, ELARA AI settlement, and the two scheduled AI maintenance commands write to a dedicated monthly channel instead of the default application log.
+
+| Property | Value |
+| --- | --- |
+| Channel | `platform_licensing_ai_billing` |
+| Config | `config/logging.php`, with tap `app/Logging/ColorizeErrorLogTap.php` |
+| File | `storage/logs/platform-licensing-ai-billing-YYYY-MM.log` |
+| Rotation | Monthly (`Y-m`), for example `platform-licensing-ai-billing-2026-12.log` |
+| Retention | `PLATFORM_LICENSING_AI_BILLING_LOG_MONTHS`, default `4` monthly files (at least 90 days) |
+| Level | `LOG_LEVEL` (default `debug`) |
+| Formatting | Standard line format; `error` and above are colored red in the file |
+
+The channel uses Laravel's `daily` driver, but `ColorizeErrorLogTap` changes the rotating handler's filename format from `Y-m-d` to `Y-m`. That makes it rotate **monthly**, and the `days` value counts monthly files rather than daily files.
+
+What is written there:
+
+- platform licensing and payment events: STK initiation and failure, M-Pesa callbacks, direct payments, renewals, and skipped finalization when an STK payment is pending;
+- anomaly lines from `ai:finalize-expired-usage` and `ai:reconcile-invoice-allocations`, such as `DUPLICATE_CYCLE`, `AMBIGUOUS`, and `UNMATCHED`;
+- `onFailure` alerts from the two scheduled AI commands.
+
+Inspect the current month (PowerShell):
+
+```powershell
+Get-Content "storage\logs\platform-licensing-ai-billing-$(Get-Date -Format 'yyyy-MM').log" -Tail 100
+Get-Content storage\logs\platform-licensing-ai-billing-*.log | Select-String "ELARA AI Billing"
+```
+
+Inspect the current month (Bash):
+
+```bash
+tail -n 100 "storage/logs/platform-licensing-ai-billing-$(date +%Y-%m).log"
+grep "ELARA AI Billing" storage/logs/platform-licensing-ai-billing-*.log
+```
+
+> Normal application logs still go to the default `stack`/`single` channel (`storage/logs/laravel.log`). Only code that explicitly calls `Log::channel('platform_licensing_ai_billing')` writes to the monthly file.
+
+---
+
 ## Safety matrix
 
 | Command | Dry-run | Writes DB | External side effects |
@@ -427,8 +586,9 @@ Production crontab entry (from `routes/console.php`):
 | `hotspot:sync` | no | yes | Writes FreeRADIUS tables |
 | `hotspot:profile` | n/a (read-only) | no | RouterOS read |
 | `app:refresh-hotspot-files` | no | no | Overwrites `public/hotspot` files |
-| `platform:process-licensing` | no | yes | Generates invoices (including ELARA AI lines), SMS alerts |
-| `ai:reconcile-invoice-allocations` | default dry-run | yes (`--apply`) | None |
+| `platform:process-licensing` | no | yes | Generates invoices (including provisional and final ELARA AI lines), SMS alerts, expires licenses |
+| `ai:finalize-expired-usage` | default dry-run | yes (`--apply`) | None (creates/appends invoices only) |
+| `ai:reconcile-invoice-allocations` | default dry-run | yes (`--apply`) | None (zero-value legacy items ignored) |
 | `ai:prune-messages` | `--dry-run` | yes (deletes) | None |
 | `docs:scrape` | no | yes (upsert) | Outbound HTTP fetch |
 | `inspire` | n/a | no | None |
@@ -454,6 +614,48 @@ php artisan hotspot:reconcile
 
 ```powershell
 php artisan hotspot:sync <hotspot_access_id>
+```
+
+### After deploying the 5-day ELARA AI settlement fix
+
+```powershell
+# 1. Detect legacy AI invoice data.
+php artisan ai:reconcile-invoice-allocations
+
+# 2. If AMBIGUOUS lines appear, assign the missing metadata.month_key
+#    and/or ai_tenant_monthly_usage_id manually, then persist safe links.
+php artisan ai:reconcile-invoice-allocations --apply
+
+# 3. Review historical expired tenants and finalize unbilled AI usage.
+php artisan ai:finalize-expired-usage
+php artisan ai:finalize-expired-usage --apply
+```
+
+Expected clean state:
+
+```text
+Dry run: 0 safe, 0 ambiguous, 0 unmatched, 0 duplicate/already-linked item(s), 0 zero-value ignored, 0 duplicate cycle(s).
+Dry run: 0 candidate(s), 0 no-delta, 0 pending-payment, 0 ambiguous, 0 duplicate cycle(s).
+```
+
+### Recover unbilled AI for one expired tenant
+
+```powershell
+php artisan ai:finalize-expired-usage            # locate the CANDIDATE line
+php artisan ai:finalize-expired-usage --apply    # append or create the final AI invoice
+```
+
+The command is idempotent; rerunning is safe.
+
+### Check scheduled AI billing and licensing logs
+
+```powershell
+# Current month, last 100 lines
+Get-Content "storage\logs\platform-licensing-ai-billing-$(Get-Date -Format 'yyyy-MM').log" -Tail 100
+
+# Scheduled failures and integrity anomalies only
+Get-Content storage\logs\platform-licensing-ai-billing-*.log |
+    Select-String "ELARA AI Billing|DUPLICATE_CYCLE|AMBIGUOUS|UNMATCHED"
 ```
 
 ### Preview AI retention changes

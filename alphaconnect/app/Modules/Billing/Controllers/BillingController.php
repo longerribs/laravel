@@ -42,6 +42,25 @@ class BillingController extends Controller
             return $this->buildDashboardPayload($tenant, $license, $isExpired);
         });
 
+        if (! empty($payload['pendingPlatformInvoice']['id'])) {
+            $liveInvoice = PlatformInvoice::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('status', 'pending')
+                ->find($payload['pendingPlatformInvoice']['id']);
+
+            if ($liveInvoice) {
+                try {
+                    $liveQuote = $this->licensingService->quoteAiUsageForInvoice($liveInvoice, $tenant);
+                    $payload['pendingPlatformInvoice']['ai_metered_amount_kes'] = (float) $liveQuote['total_ai_kes'];
+                    $payload['pendingPlatformInvoice']['ai_true_up_kes'] = (float) $liveQuote['ai_true_up_kes'];
+                    $payload['pendingPlatformInvoice']['total_amount_kes'] = (float) $liveQuote['new_total_kes'];
+                    $payload['pendingPlatformInvoice']['initial_quote'] = $liveQuote;
+                } catch (\Throwable) {
+                    // Keep cached snapshot if quote cannot be computed
+                }
+            }
+        }
+
         return Inertia::render('Dashboard', $payload);
     }
 
@@ -52,24 +71,19 @@ class BillingController extends Controller
     {
         $pendingPlatformInvoice = null;
         if ($isExpired || $license->isTrialActive() || $license->status === 'active') {
-            $pendingPlatformInvoice = PlatformInvoice::where('tenant_id', $tenant->id)
-                ->where('status', 'pending')
-                ->latest()
-                ->first();
-
-            if (! $pendingPlatformInvoice && $isExpired) {
-                $pendingPlatformInvoice = $this->licensingService->generateUpcomingInvoice($tenant);
-            }
+            $pendingPlatformInvoice = $this->licensingService->resolvePendingRenewalInvoiceForPortal($tenant, $license);
         }
 
         $formattedPendingInvoice = $pendingPlatformInvoice ? [
             'id' => $pendingPlatformInvoice->id,
             'invoice_number' => $pendingPlatformInvoice->invoice_number,
+            'invoice_kind' => $pendingPlatformInvoice->invoice_kind ?? PlatformInvoice::KIND_LICENSE_RENEWAL,
             'due_date' => $pendingPlatformInvoice->due_date ? $pendingPlatformInvoice->due_date->format('M d, Y') : 'N/A',
             'billing_cycle_start' => $pendingPlatformInvoice->billing_cycle_start ? $pendingPlatformInvoice->billing_cycle_start->format('M d, Y') : 'N/A',
             'billing_cycle_end' => $pendingPlatformInvoice->billing_cycle_end ? $pendingPlatformInvoice->billing_cycle_end->format('M d, Y') : 'N/A',
             'base_amount_usd' => (float) $pendingPlatformInvoice->base_amount_usd,
             'exchange_rate' => (float) $pendingPlatformInvoice->exchange_rate,
+            'ai_metered_amount_kes' => (float) $pendingPlatformInvoice->ai_metered_amount_kes,
             'total_amount_kes' => (float) $pendingPlatformInvoice->total_amount_kes,
             'status' => $pendingPlatformInvoice->status,
         ] : null;

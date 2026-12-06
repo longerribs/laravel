@@ -4,6 +4,7 @@ import { Head, router } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Sidepanel from '@/Components/Sidepanel.vue';
 import ReceiptPrinterModal from '@/Components/Billing/ReceiptPrinterModal.vue';
+import { usePlatformInvoiceQuote } from '@/composables/usePlatformInvoiceQuote';
 import { 
     ShieldCheck, 
     Calendar, 
@@ -30,9 +31,25 @@ const props = defineProps({
     timeline: Array,
     config: Object,
     usdToKesRate: Object,
+    elaraAiLiveAmountKes: {
+        type: Number,
+        default: 0,
+    },
 });
 
 // ─── Payment State Machine ─────────────────────────────────────────────────
+const {
+    invoice,
+    quoteLoading,
+    quoteError,
+    quoteData,
+    amountChangedNotice,
+    fetchQuote,
+    startQuotePolling,
+    stopQuotePolling,
+    applyAmountChangedQuote,
+} = usePlatformInvoiceQuote(() => props.pendingInvoice);
+
 const showPaymentDrawer  = ref(false);
 const paymentMethod      = ref('mpesa');
 const phoneNumber        = ref('');
@@ -50,12 +67,13 @@ const formatShillings = (amount) => {
     return 'KSh ' + Number(amount || 0).toLocaleString('en-KE', { minimumFractionDigits: 2 });
 };
 
-const subscriptionPriceUsd = computed(() => Number(props.pendingInvoice?.base_amount_usd ?? props.config.base_price_usd ?? 0));
-const currentUsdToKesRate = computed(() => Number(props.usdToKesRate?.rate ?? props.pendingInvoice?.exchange_rate ?? 0));
+const subscriptionPriceUsd = computed(() => Number(invoice.value?.base_amount_usd ?? props.config.base_price_usd ?? 0));
+const currentUsdToKesRate = computed(() => Number(props.usdToKesRate?.rate ?? invoice.value?.exchange_rate ?? 0));
 const subscriptionPriceKes = computed(() => subscriptionPriceUsd.value * currentUsdToKesRate.value);
+const elaraAiServiceAmountKes = computed(() => Number(quoteData.value?.total_ai_kes ?? invoice.value?.ai_metered_amount_kes ?? props.elaraAiLiveAmountKes ?? 0));
 
-const openPaymentDrawer = () => {
-    if (!props.pendingInvoice) return;
+const openPaymentDrawer = async () => {
+    if (!invoice.value) return;
     paymentMethod.value  = 'mpesa';
     phoneNumber.value    = '';
     paymentState.value   = 'idle';
@@ -63,9 +81,12 @@ const openPaymentDrawer = () => {
     stkMessage.value     = '';
     completedReceipt.value = '';
     showPaymentDrawer.value = true;
+    await fetchQuote();
+    startQuotePolling(() => showPaymentDrawer.value && paymentState.value === 'idle' && !isSubmitting.value);
 };
 
 const closeDrawer = () => {
+    stopQuotePolling();
     stopPolling();
     showPaymentDrawer.value = false;
     // If payment was completed, reload the page to reflect new license state
@@ -76,19 +97,21 @@ const closeDrawer = () => {
 
 // ─── STK Push Initiation ──────────────────────────────────────────────────
 const submitPayment = async () => {
-    if (!props.pendingInvoice || isSubmitting.value) return;
+    if (!invoice.value || isSubmitting.value || quoteLoading.value) return;
 
     paymentError.value = '';
+    amountChangedNotice.value = '';
     isSubmitting.value = true;
 
     const payload = {
         payment_method: paymentMethod.value,
         phone_number: phoneNumber.value,
+        quoted_total_kes: quoteData.value?.quoted_total_kes ?? invoice.value.total_amount_kes,
         _token: document.querySelector('meta[name="csrf-token"]')?.content,
     };
 
     try {
-        const response = await fetch(route('platform.invoices.pay', props.pendingInvoice.id), {
+        const response = await fetch(route('platform.invoices.pay', invoice.value.id), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -99,6 +122,12 @@ const submitPayment = async () => {
         });
 
         const data = await response.json();
+
+        if (response.status === 409 && data.code === 'amount_changed') {
+            applyAmountChangedQuote(data.quote, data.message);
+            paymentState.value = 'idle';
+            return;
+        }
 
         if (!response.ok || !data.success) {
             paymentError.value = data.message || 'We couldn’t start the payment. Please try again.';
@@ -142,7 +171,7 @@ const startPolling = () => {
         attempts++;
 
         try {
-            const response = await fetch(route('platform.invoices.payment_status', props.pendingInvoice.id), {
+            const response = await fetch(route('platform.invoices.payment_status', invoice.value.id), {
                 headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             });
             const data = await response.json();
@@ -309,44 +338,44 @@ const drawerTitle = computed(() => {
                             <Clock class="w-4 h-4" /> Upcoming payment
                         </span>
                         <div class="flex items-center gap-2">
-                            <span v-if="pendingInvoice" class="text-xs font-mono-code text-[var(--brand)] font-semibold">
-                                #{{ pendingInvoice.invoice_number }}
+                            <span v-if="invoice" class="text-xs font-mono-code text-[var(--brand)] font-semibold">
+                                #{{ invoice.invoice_number }}
                             </span>
                             <span 
-                                v-if="pendingInvoice"
+                                v-if="invoice"
                                 :class="[
                                     'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider',
-                                    pendingInvoice.status === 'complete' || pendingInvoice.status === 'completed'
+                                    invoice.status === 'complete' || invoice.status === 'completed'
                                         ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
                                         : 'bg-amber-500/15 text-amber-500 border border-amber-500/30'
                                 ]"
                             >
-                                {{ pendingInvoice.status === 'complete' || pendingInvoice.status === 'completed' ? 'Completed' : 'Pending' }}
+                                {{ invoice.status === 'complete' || invoice.status === 'completed' ? 'Completed' : 'Pending' }}
                             </span>
                         </div>
                     </div>
 
-                    <div v-if="pendingInvoice" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div v-if="invoice" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div class="invoice-summary-box">
                             <div class="text-[10px] uppercase text-[var(--text-muted)] font-semibold">Amount Due (KES)</div>
                             <div class="text-lg font-bold font-mono-code text-[var(--brand)] mt-0.5">
-                                {{ formatCurrency(pendingInvoice.total_amount_kes) }}
+                                {{ formatCurrency(invoice.total_amount_kes) }}
                             </div>
                             <div class="text-[10px] text-[var(--text-muted)] font-mono-code mt-0.5">
-                                ${{ Number(pendingInvoice.base_amount_usd).toFixed(2) }} @ {{ Number(pendingInvoice.exchange_rate).toFixed(2) }} KES
+                                ${{ Number(invoice.base_amount_usd).toFixed(2) }} @ {{ Number(invoice.exchange_rate).toFixed(2) }} KES
                             </div>
                         </div>
 
                         <div class="invoice-summary-box">
                             <div class="text-[10px] uppercase text-[var(--text-muted)] font-semibold">Due Date</div>
-                            <div class="text-base font-bold font-mono-code text-[var(--text-main)] mt-0.5">{{ pendingInvoice.due_date }}</div>
+                            <div class="text-base font-bold font-mono-code text-[var(--text-main)] mt-0.5">{{ invoice.due_date }}</div>
                             <div class="text-[10px] text-[var(--text-muted)] mt-0.5">Generated 5 days in advance</div>
                         </div>
 
                         <div class="invoice-summary-box">
                             <div class="text-[10px] uppercase text-[var(--text-muted)] font-semibold">Service period</div>
                             <div class="text-xs font-bold font-mono-code text-[var(--text-main)] mt-1">
-                                {{ pendingInvoice.billing_cycle_start }} &rarr; {{ pendingInvoice.billing_cycle_end }}
+                                {{ invoice.billing_cycle_start }} &rarr; {{ invoice.billing_cycle_end }}
                             </div>
                         </div>
                     </div>
@@ -364,8 +393,8 @@ const drawerTitle = computed(() => {
 
                     <div class="flex items-center gap-3 w-full sm:w-auto">
                         <button 
-                            v-if="pendingInvoice"
-                            @click="openReceiptPrinter(pendingInvoice)"
+                            v-if="invoice"
+                            @click="openReceiptPrinter(invoice)"
                             class="oled-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5 hover:border-[var(--brand)] transition-all group"
                         >
                             <Receipt class="w-3.5 h-3.5 text-[var(--brand)] group-hover:scale-110 transition-transform" />
@@ -373,7 +402,7 @@ const drawerTitle = computed(() => {
                         </button>
 
                         <button 
-                            v-if="pendingInvoice && pendingInvoice.status === 'pending'"
+                            v-if="invoice && invoice.status === 'pending'"
                             @click="openPaymentDrawer"
                             class="oled-btn-primary px-5 py-2 text-xs flex items-center justify-center gap-2 w-full sm:w-auto"
                         >
@@ -465,8 +494,12 @@ const drawerTitle = computed(() => {
                         <tr v-for="(srv, key) in config.services" :key="key">
                             <td class="font-medium">{{ srv.name }}</td>
                             <td class="td-muted capitalize">{{ key.replace('_', ' ') }}</td>
-                            <td class="td-muted">Included in your plan</td>
-                            <td class="td-muted text-right font-mono-code">KES {{ Number(srv.amount_kes).toFixed(2) }}</td>
+                            <td class="td-muted">
+                                {{ key === 'elara_ai' && elaraAiServiceAmountKes > 0 ? 'Metered (live usage to cutoff)' : 'Included in your plan' }}
+                            </td>
+                            <td :class="['text-right font-mono-code', key === 'elara_ai' && elaraAiServiceAmountKes > 0 ? 'td-brand font-semibold' : 'td-muted']">
+                                {{ key === 'elara_ai' ? formatCurrency(elaraAiServiceAmountKes) : 'KES ' + Number(srv.amount_kes).toFixed(2) }}
+                            </td>
                         </tr>
                     </tbody>
                 </table>
@@ -475,9 +508,9 @@ const drawerTitle = computed(() => {
 
         <!-- Payment drawer -->
         <Sidepanel 
-            :show="showPaymentDrawer && !!pendingInvoice" 
+            :show="showPaymentDrawer && !!invoice" 
             :title="drawerTitle"
-            :subtitle="`Pay invoice ${pendingInvoice?.invoice_number} to keep AlphaConnect active`"
+            :subtitle="`Pay invoice ${invoice?.invoice_number} to keep AlphaConnect active`"
             width="max-w-md"
             position="center"
             @close="closeDrawer"
@@ -488,7 +521,7 @@ const drawerTitle = computed(() => {
                 </div>
             </template>
 
-            <div v-if="pendingInvoice" class="space-y-5">
+            <div v-if="invoice" class="space-y-5">
 
                 <!-- ── SUCCESS STATE ───────────────────────────────────────── -->
                 <div v-if="paymentState === 'completed'" class="flex flex-col items-center py-8 gap-4 text-center">
@@ -504,7 +537,7 @@ const drawerTitle = computed(() => {
                     </div>
                     <div class="flex items-center gap-2 mt-2">
                         <button 
-                            @click="() => { closeDrawer(); if (pendingInvoice) openReceiptPrinter(pendingInvoice); }" 
+                            @click="() => { closeDrawer(); if (invoice) openReceiptPrinter(invoice); }" 
                             class="oled-btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
                         >
                             <Receipt class="w-3.5 h-3.5" />
@@ -585,22 +618,43 @@ const drawerTitle = computed(() => {
                     <div class="invoice-summary-box">
                         <div class="flex justify-between items-center text-xs mb-2">
                             <span class="text-[var(--text-muted)]">Invoice Number:</span>
-                            <span class="font-mono-code text-[var(--text-main)] font-semibold">{{ pendingInvoice.invoice_number }}</span>
+                            <span class="font-mono-code text-[var(--text-main)] font-semibold">{{ invoice.invoice_number }}</span>
                         </div>
                         <div class="flex justify-between items-center text-xs mb-2">
                             <span class="text-[var(--text-muted)]">Billing Cycle:</span>
-                            <span class="text-[var(--text-main)] font-medium font-mono-code">{{ pendingInvoice.billing_cycle_start }} &rarr; {{ pendingInvoice.billing_cycle_end }}</span>
+                            <span class="text-[var(--text-main)] font-medium font-mono-code">{{ invoice.billing_cycle_start }} &rarr; {{ invoice.billing_cycle_end }}</span>
                         </div>
                         <div class="flex justify-between items-center text-xs mb-2">
                             <span class="text-[var(--text-muted)]">Exchange rate used:</span>
-                            <span class="text-[var(--text-main)] font-medium font-mono-code">1 USD = KES {{ Number(pendingInvoice.exchange_rate).toFixed(2) }}</span>
+                            <span class="text-[var(--text-main)] font-medium font-mono-code">1 USD = KES {{ Number(invoice.exchange_rate).toFixed(2) }}</span>
                         </div>
+                        <div v-if="quoteLoading" class="flex items-center gap-2 text-xs text-amber-500 py-2 border-t border-[var(--border-card)] mt-2">
+                            <Loader2 class="w-3.5 h-3.5 animate-spin" />
+                            <span>Checking latest AI usage...</span>
+                        </div>
+                        <template v-else-if="quoteData">
+                            <div class="flex justify-between items-center text-xs pt-2 mt-2 border-t border-[var(--border-card)]">
+                                <span class="text-[var(--text-muted)]">Base license:</span>
+                                <span class="font-mono-code text-[var(--text-main)]">{{ formatCurrency(quoteData.base_license_kes) }}</span>
+                            </div>
+                            <div class="flex justify-between items-center text-xs mt-1">
+                                <span class="text-[var(--text-muted)]">ELARA AI usage (to cutoff):</span>
+                                <span class="font-mono-code text-[var(--text-main)]">{{ formatCurrency(quoteData.total_ai_kes) }}</span>
+                            </div>
+                        </template>
                         <div class="flex justify-between items-center border-t border-[var(--border-card)] pt-2 mt-2">
                             <span class="text-xs text-[var(--text-muted)]">Total Amount Due:</span>
                             <span class="text-lg font-bold font-mono-code text-[var(--brand)]">
-                                {{ formatCurrency(pendingInvoice.total_amount_kes) }}
+                                {{ formatCurrency(invoice.total_amount_kes) }}
                             </span>
                         </div>
+                    </div>
+
+                    <div v-if="amountChangedNotice" class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-500">
+                        {{ amountChangedNotice }}
+                    </div>
+                    <div v-if="quoteError" class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500">
+                        {{ quoteError }}
                     </div>
 
                     <!-- Payment Method Selector -->
@@ -679,7 +733,7 @@ const drawerTitle = computed(() => {
                         v-if="paymentState === 'idle' || paymentState === 'failed' || paymentState === 'cancelled'"
                         type="button" 
                         @click="() => { paymentState = 'idle'; paymentError = ''; submitPayment(); }"
-                        :disabled="isSubmitting || (paymentMethod === 'mpesa' && !phoneNumber)"
+                        :disabled="isSubmitting || quoteLoading || (paymentMethod === 'mpesa' && !phoneNumber)"
                         class="oled-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />

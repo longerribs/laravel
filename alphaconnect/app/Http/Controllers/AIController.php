@@ -379,6 +379,15 @@ class AIController extends Controller
 
     private function reservationUnavailableResponse(Tenant $tenant, AiMeteredBillingService $billingService): JsonResponse
     {
+        $license = $tenant->license;
+        if ($license && ($license->isExpired() || $license->status === 'cancelled')) {
+            return response()->json([
+                'error' => 'license_expired',
+                'message' => 'AlphaConnect platform license has expired. Please renew your subscription to use ELARA AI.',
+                'redirect' => route('dashboard'),
+            ], 403);
+        }
+
         $status = $billingService->getBillingStatus($tenant);
         $message = $tenant->ai_metered_billing_enabled
             ? 'The tenant AI monthly budget has been reached. Please contact your administrator to increase the budget.'

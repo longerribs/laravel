@@ -71,7 +71,7 @@
 4. Medium: Canonical Kenyan phone normalization; lifecycle audit events with actor, tenant, stage, timestamp, and correlation ID; operator repair visibility and a provider-aware welcome SMS retry policy.
 5. Medium: Optional domain ownership verification for sensitive integrations only; keep it separate from basic trial signup.
 
-See [Tenant Registration and Provisioning Plan](tenant-registration-provisioning-plan.md) for lifecycle details, retry constraints, and remaining gaps.
+The lifecycle details, retry constraints, and remaining gaps are recorded in the sections above.
 
 ### Files Added
 
@@ -385,7 +385,7 @@ Revocation failures (such as temporary FreeRADIUS connection timeouts) are track
 
 **Status:** Implemented locally; production reconciliation and migration rollout remain outstanding.
 
-- Incremental allocations now use invoice-item history and legacy month metadata, invoice pending snapshots remain immutable, and tenant locking/one-cycle uniqueness protect cycle generation.
+- Incremental allocations now use invoice-item history and legacy month metadata; pending invoices can receive AI true-up lines only while pending and unpaid, and tenant locking/one-cycle uniqueness protect cycle generation.
 - The migration `2026_12_03_000001_add_unique_tenant_platform_invoice_cycle` preflights duplicate tenant/cycle records and throws an actionable error instead of merging or deleting invoices.
 - `ai:reconcile-invoice-allocations` is dry-run-first and `--apply` only links unambiguous tenant/month legacy items.
 - Uncached Gemini-backed suggestions reserve/finalize tenant usage; cache hits remain free. Platform M-Pesa callback settlement validates callback, request, and invoice totals using whole-KES rounding.
@@ -394,8 +394,6 @@ Revocation failures (such as temporary FreeRADIUS connection timeouts) are track
 **Verification:** A focused metered-billing test and frontend build passed in the current workspace. The latest full focused suite was not rerun as requested. The 2026-12-03 uniqueness migration is present locally but not confirmed applied to runtime `alphaconnect`.
 
 **Production rollout outstanding:** Back up the database; run the reconciliation command in dry-run mode; review every ambiguous/unmatched/duplicate-cycle record; resolve duplicates according to accounting policy; optionally apply safe legacy links; run `php artisan migrate --force`; re-run reconciliation; verify the unique index and migration ledger; and test exact/under/over/missing/duplicate M-Pesa callbacks without production processing.
-
-Canonical procedure: [ELARA AI Invoice-Cycle Reconciliation Plan](elara_ai_invoice_cycle_reconciliation_plan.md).
 
 **Code anchors:** [AiMeteredBillingService.php](../../../app/Services/AI/AiMeteredBillingService.php), [PlatformLicensingService.php](../../../app/Services/Licensing/PlatformLicensingService.php), [ReconcileAiInvoiceAllocations.php](../../../app/Console/Commands/ReconcileAiInvoiceAllocations.php), [2026_12_03_000001_add_unique_tenant_platform_invoice_cycle.php](../../../database/migrations/2026_12_03_000001_add_unique_tenant_platform_invoice_cycle.php), [PlatformBillingController.php](../../../app/Http/Controllers/PlatformBillingController.php).
 
@@ -407,7 +405,7 @@ Canonical procedure: [ELARA AI Invoice-Cycle Reconciliation Plan](elara_ai_invoi
 
 **Implementation update (2026-12-02):** The first ELARA correctness/security slice is implemented and covered by focused tests. Tenant-bound chat now uses the shared tenant credit/metering reservation path regardless of the metering toggle; no-tenant chat is rejected. Provider usage and completion metadata are authoritative for billing, partial streams release reservations, assistant persistence and usage finalization are transactional, conversation access is scoped by tenant and user, and chat/settings throttling and settings authorization are in place. The widget now requests JSON auth errors alongside SSE, rejects redirected/HTML responses, and removes partial assistant output after stream failure. The reported “could not answer at the moment” HTML response was reproduced as a 302 login redirect for `Accept: text/event-stream`; requesting `Accept: application/json, text/event-stream` returns a JSON 401 instead.
 
-This update is a partial implementation, not closure of the 38-gap backlog. Focused verification on 2026-12-02 passed: `AiAssistantTest.php` (16 tests, 84 assertions), `AiMeteredBillingTest.php` (10 tests, 50 assertions), and `tests/Unit/Services/AI` (11 tests, 48 assertions); Vite production build passed. The new migration `2026_12_02_000001_create_ai_billing_reservations_and_audits_tables.php` must be applied to the actual runtime database before deployment. A local runtime error showed that the running `alphaconnect` database lacked `ai_usage_reservations` even though the test database had the table; verify the migration ledger and both tables against the exact runtime connection (host, port, and database), not only the CLI test database.
+This update is a partial implementation, not closure of the 37-gap backlog. Focused verification on 2026-12-02 passed: `AiAssistantTest.php` (16 tests, 84 assertions), `AiMeteredBillingTest.php` (10 tests, 50 assertions), and `tests/Unit/Services/AI` (11 tests, 48 assertions); Vite production build passed. The new migration `2026_12_02_000001_create_ai_billing_reservations_and_audits_tables.php` must be applied to the actual runtime database before deployment. A local runtime error showed that the running `alphaconnect` database lacked `ai_usage_reservations` even though the test database had the table; verify the migration ledger and both tables against the exact runtime connection (host, port, and database), not only the CLI test database.
 
 ---
 
@@ -471,11 +469,6 @@ This update is a partial implementation, not closure of the 38-gap backlog. Focu
    - Reservation schema is required at runtime. Verify `ai_usage_reservations` exists in the exact application database before releasing code; a missing table causes billing-status/chat failure.
    - Remaining: controlled concurrency testing on the production database engine and full runtime migration parity verification.
    - Anchor: `app/Http/Controllers/AIController.php`, `app/Services/AI/AiMeteredBillingService.php`, `database/migrations/2026_12_02_000001_create_ai_billing_reservations_and_audits_tables.php`
-
-12. **Stream path uses estimated token counts — Implemented**
-   - `GeminiProvider` parses streamed `usageMetadata` and candidate `finishReason`; `AIChatService` preserves structured result state, and `AIController` finalizes only completed `STOP` responses with numeric usage. Character-count estimates are not used for billing.
-   - Do not add an `includeUsageMetadata` request flag; it is not documented in the Gemini REST request schema. Real non-production provider stream behavior remains a rollout smoke test.
-   - Anchor: `app/Services/AI/GeminiProvider.php`, `app/Services/AI/AIChatService.php`, `app/Http/Controllers/AIController.php`
 
 13. **No rollback on partial stream failure — Implemented in part**
    - Incomplete streams release their pending reservation and do not persist a normal assistant response. Successful usage finalization and assistant/conversation persistence are wrapped in a transaction; chat persistence failure is covered by a rollback regression.
@@ -549,9 +542,9 @@ This update is a partial implementation, not closure of the 38-gap backlog. Focu
     - There is no way for operators to verify that the Gemini API is reachable, which model is active, or what the current FX rate is without reading logs.
     - Fix: Expose `GET /admin/ai/health` returning `{ gemini_reachable, active_model, fx_rate, fx_rate_cached_at }`. Display as a status badge on the admin dashboard.
 
-28. **AI logs go to the default `single` log channel — Not Implemented**
-    - All `Log::info()` and `Log::error()` calls in AI services write to the main application log. No dedicated AI channel or structured JSON format exists for log analysis or alerting.
-    - Fix: Add an `ai` channel to `config/logging.php` (daily rotation, JSON formatter). Pass `channel('ai')` in all AI service log calls.
+28. **AI logs are split between the dedicated billing channel and the default log — Partial**
+    - ELARA billing, metering, and platform licensing logs use the `platform_licensing_ai_billing` monthly channel with ANSI-red errors.
+    - Remaining: `GeminiProvider` warnings (non-200 responses and request failures) still use the default `single` channel. Route the remaining AI-service logs through the dedicated channel, or add a structured JSON formatter if log aggregation requires it.
 
 ---
 
@@ -606,7 +599,7 @@ This update is a partial implementation, not closure of the 38-gap backlog. Focu
 
 ---
 
-**Summary:** 38 gaps documented across 7 categories. Gaps 11–13, 18, and 20–22 now have implementation in part or are implemented as noted above. Outstanding high-priority work is per-user spend caps (14), durable threshold alerts (15), billing-status session-expiry UX (20), runtime migration/deployment parity (11), and stream persistence-failure coverage (13). Medium and future work remains in prompt/context (7–10), spend/admin reporting (19, 24–28), history restore and feedback (29–31), and optional provider/model/FX improvements (35–38).
+**Summary:** 37 open gaps documented across 7 categories; gap numbers are retained for stable references (resolved entry 12 was removed). Gaps 11, 13, 18, and 20–22 now have implementation in part or are implemented as noted above. Outstanding high-priority work is per-user spend caps (14), durable threshold alerts (15), billing-status session-expiry UX (20), runtime migration/deployment parity (11), and stream persistence-failure coverage (13). Medium and future work remains in prompt/context (7–10), spend/admin reporting (19, 24–28), history restore and feedback (29–31), and optional provider/model/FX improvements (35–38).
 
 ---
 
@@ -653,20 +646,19 @@ Before deployment: verify deployment secrets and cached configuration do not ret
 
 ## ELARA & Tenant Financial Integrity / Profitability (2026-12-03)
 
-**Status:** Audit completed; implementation outstanding.
+**Status:** Audit completed; implementation outstanding. The former P0 #2 (direct/cash/card/bank settlement locking and duplicate-payment prevention) has since been implemented and removed from this list.
 
 The 2026-12-03 audit identified strong ELARA billing foundations plus the following profitability-critical gaps:
 
 ### P0 — Financial Correctness
 
 1. Platform invoices overload `base_amount_usd` with ELARA usage USD; license/base USD, AI USD, and KES totals must be modeled separately.
-2. Direct/cash/card/bank settlement does not lock or revalidate the pending invoice or prevent duplicate completed payments.
-3. Platform invoices/payments lack partial, overpayment, refund, reversal, credit-note, and AR-aging semantics.
-4. Invoice totals are not proven equal to authoritative item sums in a database/service invariant.
-5. M-Pesa callback amount reconciliation exists, but missed STK callbacks and operator settlement reconciliation remain incomplete.
-6. `ai_billing_setting_audits` exists, but tenant-setting mutations do not have a confirmed before/after/actor audit write path.
-7. AI allocations mix cumulative KES/request FX and rounding evidence without a complete request-level provider-cost ledger.
-8. No financial reconciliation report proves invoice, cash collection, refunds, provider cost, and outstanding receivable agree.
+2. Platform invoices/payments lack partial, overpayment, refund, reversal, credit-note, and AR-aging semantics.
+3. Invoice totals are not proven equal to authoritative item sums in a database/service invariant.
+4. M-Pesa callback amount reconciliation exists, but missed STK callbacks and operator settlement reconciliation remain incomplete.
+5. `ai_billing_setting_audits` exists, but tenant-setting mutations do not have a confirmed before/after/actor audit write path.
+6. AI allocations mix cumulative KES/request FX and rounding evidence without a complete request-level provider-cost ledger.
+7. No financial reconciliation report proves invoice, cash collection, refunds, provider cost, and outstanding receivable agree.
 
 ### P1 — Startup Profitability KPIs
 
@@ -680,6 +672,6 @@ Required next reporting controls:
 
 Canonical audit: [ELARA AI & Tenant Platform Financial Integrity Audit](elara_financial_integrity_and_tenant_profitability_audit.md).
 
-**Implementation order:** split invoice USD/KES models → make direct and callback settlement idempotent → add request-level provider-cost ledger → report AI margin/free-cost leakage → add AR/dunning/refunds → add MRR/ARR/LTV/CAC/churn/unit economics → add setting/threshold auditing.
+**Implementation order:** split invoice USD/KES models → complete callback and missed-STK settlement idempotency → add request-level provider-cost ledger → report AI margin/free-cost leakage → add AR/dunning/refunds → add MRR/ARR/LTV/CAC/churn/unit economics → add setting/threshold auditing.
 
 **Acceptance gate:** before paid scale, invoice totals must equal line items, one pending invoice cannot be paid twice, every ELARA provider-backed request must reconcile to cost/tier/reservation, billed revenue must reconcile to collected cash and provider cost, and super-admin reporting must expose negative-margin tenants.

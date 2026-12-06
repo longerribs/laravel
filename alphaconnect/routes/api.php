@@ -57,6 +57,7 @@ Route::middleware([
     AddQueuedCookiesToResponse::class,
     StartSession::class,
     'auth:sanctum,web',
+    'license.active',
 ])->group(function () {
     Route::get('ai/conversations', [AIConversationController::class, 'index'])->name('ai.conversations.index');
     Route::get('ai/billing-status', [AIController::class, 'billingStatus'])->name('ai.billing.status');

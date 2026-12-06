@@ -45,6 +45,7 @@ class RequireActiveLicense
                 'dashboard',
                 'billing.index',
                 'platform.invoices.index',
+                'platform.invoices.ai_quote',
                 'platform.invoices.pay',
                 'platform.invoices.payment_status',
                 'platform.invoices.pdf',

@@ -16,6 +16,7 @@ ELARA always answers using the workspace you are currently using.
 
 - If you belong to more than one workspace, switch to the correct one **before** asking a question.
 - Your conversation, free messages, and spending limit all belong to that workspace.
+- ELARA needs an active trial or licence. If the licence has expired, renew it from **Platform Billing** before asking a question.
 - If no active workspace is selected, ELARA shows **"An active tenant is required to use ELARA chat"** and cannot answer. Select a workspace and try again.
 
 > [!TIP]
@@ -54,7 +55,7 @@ Every workspace gets a set number of **free messages** each month. This lets you
 
 | What | Detail |
 |---|---|
-| **Free messages per month** | 20 (your workspace owner or admin can change this) |
+| **Free messages per month** | 20 (an owner or admin can request a change through ALPHACONNECT support) |
 | **Cost** | Nothing — completely free |
 | **Shared by** | Everyone in your workspace |
 | **Resets** | At the start of each calendar month |
@@ -82,12 +83,12 @@ A free message is used only when ELARA finishes a complete answer.
 Once your free messages are used up, one of two things happens depending on how your workspace is set up:
 
 **If pay-as-you-go is enabled:**
-ELARA keeps working. Each additional answer costs a small amount that is added to your monthly ALPHACONNECT bill at the end of the month. You will see a live cost total inside the chat.
+ELARA keeps working. Each additional answer costs a small amount that is added to your next ALPHACONNECT platform invoice. You will see a live cost total inside the chat.
 
 **If pay-as-you-go is not enabled:**
 ELARA pauses until your free messages reset at the start of the next month.
 
-Your workspace owner or admin decides which option is active.
+Your workspace owner or admin does not change this directly. ALPHACONNECT support sets which option is active for your workspace; an owner or admin can request a change.
 
 ---
 
@@ -99,7 +100,7 @@ Inside the chat, a small status bar shows your current usage for the month. Here
 |---|---|
 | **Free Plan • 12 questions left** | You are still using your included free messages |
 | **12 free queries remaining before metered billing begins** | You have used 80% of your free messages — use them carefully |
-| **Metered usage active • KES 23.40 accrued on cycle** | Your free messages are used up; paid answers are being added to this month's bill |
+| **Metered usage active • KES 23.40 accrued on cycle** | Your free messages are used up; paid answers are being added to your next platform invoice |
 | **Approaching monthly AI ceiling (KES 1,820 / KES 2,000)** | Paid usage is close to the workspace spending limit |
 | **Monthly AI budget limit reached (KES 2,000)** | ELARA is paused for the rest of the month |
 
@@ -125,8 +126,9 @@ If you send messages too quickly, ELARA shows a **"Too many requests"** message.
 | **"The AI service could not complete this response"** | A temporary connection issue — ask again. No free message is used |
 | **An answer stops halfway** | The partial answer is removed automatically. Ask again to get a complete reply |
 | **"An active tenant is required"** | Switch to an active workspace before using ELARA |
-| **"Monthly AI budget limit reached"** | Ask your workspace owner or admin to raise the limit, or wait until next month |
-| **"Included AI credits are exhausted and paid usage is disabled"** | Ask your owner or admin to enable pay-as-you-go, or wait until next month |
+| **"Monthly AI budget limit reached"** | Ask your workspace owner or admin to request a higher limit from ALPHACONNECT support, or wait until next month |
+| **"Platform licence has expired"** | ELARA is included with the licence. Renew the licence from **Platform Billing**, then try again |
+| **"Included AI credits are exhausted and paid usage is disabled"** | Ask your owner or admin to request pay-as-you-go from ALPHACONNECT support, or wait until next month |
 | **"Too many requests"** | Wait about a minute, then send your question again |
 | **"ELARA returned an unexpected response"** | Try again. If it keeps happening, contact support |
 

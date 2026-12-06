@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\InvoiceSettlementConflictException;
 use App\Models\PlatformInvoice;
 use App\Models\Tenant;
 use App\Services\Licensing\FxRateService;
@@ -26,19 +27,19 @@ class PlatformBillingController extends Controller
         abort_unless($tenant, 403, 'An active tenant membership is required.');
 
         $license = $this->licensingService->getOrInitLicense($tenant);
-        $pendingInvoice = PlatformInvoice::with('items')
-            ->where('tenant_id', $tenant->id)
-            ->where('status', 'pending')
-            ->latest()
-            ->first();
-
-        // If within 5 days or expired and no pending invoice, generate one
-        if (! $pendingInvoice) {
-            $daysToExpiry = now()->diffInDays($license->current_period_ends_at ?? $license->trial_ends_at ?? now(), false);
-            if ($daysToExpiry <= config('licensing.invoice_lead_days', 5) || $license->isExpired()) {
-                $pendingInvoice = $this->licensingService->generateUpcomingInvoice($tenant);
+        $pendingInvoice = $this->licensingService->resolvePendingRenewalInvoiceForPortal($tenant, $license);
+        $pendingInvoiceQuote = null;
+        if ($pendingInvoice && $pendingInvoice->status === 'pending') {
+            try {
+                $pendingInvoiceQuote = $this->licensingService->quoteAiUsageForInvoice($pendingInvoice, $tenant);
+            } catch (InvoiceSettlementConflictException) {
+                $pendingInvoiceQuote = null;
             }
         }
+
+        $elaraAiLiveAmountKes = $pendingInvoiceQuote !== null
+            ? (float) $pendingInvoiceQuote['total_ai_kes']
+            : (float) ($this->licensingService->computeUnbilledAiAllocations($tenant, false)['total_delta_kes'] ?? 0.0);
 
         $usdToKesRate = $pendingInvoice
             ? [
@@ -82,7 +83,7 @@ class PlatformBillingController extends Controller
                 'title' => 'Payment Due',
                 'date' => $dueDate,
                 'status' => $pendingInvoice && $pendingInvoice->status === 'complete' ? 'completed' : ($license->isExpired() ? 'failed' : ($pendingInvoice ? 'current' : 'pending')),
-                'description' => $pendingInvoice ? 'KES '.number_format($pendingInvoice->total_amount_kes, 2) : '$4.00 USD Flat Rate',
+                'description' => $pendingInvoice ? 'KES '.number_format((float) ($pendingInvoiceQuote['new_total_kes'] ?? $pendingInvoice->total_amount_kes), 2) : '$4.00 USD Flat Rate',
             ],
             [
                 'title' => 'Plan Active',
@@ -108,13 +109,17 @@ class PlatformBillingController extends Controller
             'pendingInvoice' => $pendingInvoice ? [
                 'id' => $pendingInvoice->id,
                 'invoice_number' => $pendingInvoice->invoice_number,
+                'invoice_kind' => $pendingInvoice->invoice_kind ?? PlatformInvoice::KIND_LICENSE_RENEWAL,
                 'billing_cycle_start' => $pendingInvoice->billing_cycle_start->format('M d, Y'),
                 'billing_cycle_end' => $pendingInvoice->billing_cycle_end->format('M d, Y'),
                 'invoice_date' => $pendingInvoice->invoice_date->format('M d, Y'),
                 'due_date' => $pendingInvoice->due_date->format('M d, Y'),
                 'base_amount_usd' => $pendingInvoice->base_amount_usd,
                 'exchange_rate' => $pendingInvoice->exchange_rate,
-                'total_amount_kes' => (float) $pendingInvoice->total_amount_kes,
+                'ai_metered_amount_kes' => (float) ($pendingInvoiceQuote['total_ai_kes'] ?? $pendingInvoice->ai_metered_amount_kes),
+                'ai_true_up_kes' => (float) ($pendingInvoiceQuote['ai_true_up_kes'] ?? 0),
+                'total_amount_kes' => (float) ($pendingInvoiceQuote['new_total_kes'] ?? $pendingInvoice->total_amount_kes),
+                'initial_quote' => $pendingInvoiceQuote,
                 'status' => $pendingInvoice->status,
                 'items' => $pendingInvoice->items,
             ] : null,
@@ -125,6 +130,7 @@ class PlatformBillingController extends Controller
                 'is_fallback' => (bool) ($usdToKesRate['is_fallback'] ?? false),
                 'is_invoice_rate' => (bool) $pendingInvoice,
             ],
+            'elaraAiLiveAmountKes' => $elaraAiLiveAmountKes,
             'config' => [
                 'base_price_usd' => config('licensing.base_price_usd', 4.00),
                 'trial_days' => config('licensing.trial_days', 14),
@@ -133,6 +139,29 @@ class PlatformBillingController extends Controller
                 'services' => config('licensing.services'),
             ],
         ]);
+    }
+
+    /**
+     * Compute a non-mutating ELARA AI true-up quote for a pending platform invoice.
+     */
+    public function aiQuote(Request $request, PlatformInvoice $invoice): JsonResponse
+    {
+        $tenantId = $request->user()?->tenant_id;
+        abort_unless((int) $invoice->tenant_id === (int) $tenantId, 403, 'This invoice is not available to the active tenant.');
+
+        $tenant = Tenant::query()->findOrFail($tenantId);
+
+        try {
+            $quote = $this->licensingService->quoteAiUsageForInvoice($invoice, $tenant);
+
+            return response()->json($quote);
+        } catch (InvoiceSettlementConflictException $e) {
+            return response()->json(array_merge([
+                'success' => false,
+                'code' => $e->errorCode,
+                'message' => $e->getMessage(),
+            ], $e->payload), $e->httpStatus);
+        }
     }
 
     /**
@@ -145,28 +174,13 @@ class PlatformBillingController extends Controller
         $request->validate([
             'payment_method' => ['required', 'string', 'in:mpesa,demo,card,cash'],
             'phone_number' => ['nullable', 'string', 'max:20'],
+            'quoted_total_kes' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $method = $request->input('payment_method');
-
-        // Demo / direct payment path — instant settlement
-        if ($method === 'demo') {
-            $payment = $this->licensingService->processLicensePayment(
-                $invoice,
-                'demo',
-                ['phone_number' => $request->input('phone_number')]
-            );
-
-            if ($request->wantsJson()) {
-                return response()->json([
-                    'success' => true,
-                    'status' => 'completed',
-                    'message' => "License renewed! Payment ref: {$payment->transaction_ref} (KES ".number_format($payment->amount_kes, 2).').',
-                ]);
-            }
-
-            return redirect()->back()->with('success', "License renewed successfully! Payment ref: {$payment->transaction_ref} (KES ".number_format($payment->amount_kes, 2).'). Dashboard access is unlocked.');
-        }
+        $quotedTotalKes = $request->filled('quoted_total_kes')
+            ? (float) $request->input('quoted_total_kes')
+            : null;
 
         // M-Pesa STK Push path
         if ($method === 'mpesa') {
@@ -180,10 +194,14 @@ class PlatformBillingController extends Controller
                 return redirect()->back()->withErrors(['phone_number' => 'Phone number is required for M-Pesa payment.']);
             }
 
-            $result = $this->licensingService->initiateMpesaPayment($invoice, $phone);
+            $result = $this->licensingService->initiateMpesaPayment($invoice, $phone, $quotedTotalKes);
 
             if ($request->wantsJson()) {
-                return response()->json($result, $result['success'] ? 200 : 400);
+                $statusCode = $result['success']
+                    ? 200
+                    : ($result['status_code'] ?? 400);
+
+                return response()->json($result, $statusCode);
             }
 
             if ($result['success']) {
@@ -193,20 +211,41 @@ class PlatformBillingController extends Controller
             return redirect()->back()->withErrors(['mpesa' => $result['message']]);
         }
 
-        // Cash / Card / Bank Transfer — direct settlement
-        $payment = $this->licensingService->processLicensePayment($invoice, $method, [
-            'phone_number' => $request->input('phone_number'),
-        ]);
+        // Demo / Cash / Card / Bank Transfer — direct settlement
+        try {
+            $payment = $this->licensingService->processLicensePayment(
+                $invoice,
+                $method,
+                ['phone_number' => $request->input('phone_number')],
+                $quotedTotalKes
+            );
+        } catch (InvoiceSettlementConflictException $e) {
+            if ($request->wantsJson()) {
+                return response()->json(array_merge([
+                    'success' => false,
+                    'code' => $e->errorCode,
+                    'message' => $e->getMessage(),
+                ], $e->payload), $e->httpStatus);
+            }
+
+            return redirect()->back()->withErrors(['payment' => $e->getMessage()]);
+        }
 
         if ($request->wantsJson()) {
+            $message = $method === 'demo'
+                ? "License renewed! Payment ref: {$payment->transaction_ref} (KES ".number_format($payment->amount_kes, 2).').'
+                : "Payment recorded. Ref: {$payment->transaction_ref}";
+
             return response()->json([
                 'success' => true,
                 'status' => 'completed',
-                'message' => "Payment recorded. Ref: {$payment->transaction_ref}",
+                'transaction_ref' => $payment->transaction_ref,
+                'amount_kes' => (float) $payment->amount_kes,
+                'message' => $message,
             ]);
         }
 
-        return redirect()->back()->with('success', "License renewed! Payment ref: {$payment->transaction_ref}");
+        return redirect()->back()->with('success', "License renewed successfully! Payment ref: {$payment->transaction_ref} (KES ".number_format($payment->amount_kes, 2).'). Dashboard access is unlocked.');
     }
 
     /**

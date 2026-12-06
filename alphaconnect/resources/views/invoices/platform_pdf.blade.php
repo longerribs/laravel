@@ -263,14 +263,22 @@
 
         <div class="totals-section">
             <table class="totals-table">
-                <tr>
-                    <td>Base USD Equivalent:</td>
-                    <td class="text-right">${{ number_format($invoice->base_amount_usd, 2) }} USD</td>
-                </tr>
-                <tr>
-                    <td>Exchange Rate:</td>
-                    <td class="text-right">{{ number_format($invoice->exchange_rate, 2) }} KES/USD</td>
-                </tr>
+                @if (($invoice->invoice_kind ?? 'license_renewal') !== 'ai_final_settlement')
+                    <tr>
+                        <td>Base USD Equivalent:</td>
+                        <td class="text-right">${{ number_format($invoice->base_amount_usd, 2) }} USD</td>
+                    </tr>
+                    <tr>
+                        <td>Exchange Rate:</td>
+                        <td class="text-right">{{ number_format($invoice->exchange_rate, 2) }} KES/USD</td>
+                    </tr>
+                @endif
+                @if ((float) $invoice->ai_metered_amount_kes > 0)
+                    <tr>
+                        <td>ELARA AI Metered (KES):</td>
+                        <td class="text-right">KES {{ number_format($invoice->ai_metered_amount_kes, 2) }}</td>
+                    </tr>
+                @endif
                 <tr class="grand-total">
                     <td>Total Due (KES):</td>
                     <td class="text-right">KES {{ number_format($invoice->total_amount_kes, 2) }}</td>
@@ -283,7 +291,11 @@
             <div>• <strong>M-Pesa Paybill:</strong> {{ $company['paybill'] }} | <strong>Account:</strong> {{ $invoice->invoice_number }}</div>
             <div style="margin-top: 4px;">• <strong>Bank Transfer:</strong> {{ $company['bank_details'] }}</div>
             <div style="margin-top: 4px; font-size: 11px; color: #15803d;">
-                * Payments made will instantly renew your 30-day licensing cycle anchored to {{ \Carbon\Carbon::parse($invoice->due_date)->format('M d, Y') }}.
+                @if (($invoice->invoice_kind ?? 'license_renewal') === 'ai_final_settlement')
+                    * This invoice settles final-period ELARA AI usage up to {{ $invoice->ai_cutoff_at ? \Carbon\Carbon::parse($invoice->ai_cutoff_at)->format('M d, Y H:i') : \Carbon\Carbon::parse($invoice->due_date)->format('M d, Y') }}.
+                @else
+                    * Payments made will instantly renew your 30-day licensing cycle anchored to {{ \Carbon\Carbon::parse($invoice->due_date)->format('M d, Y') }}.
+                @endif
             </div>
         </div>
     </div>

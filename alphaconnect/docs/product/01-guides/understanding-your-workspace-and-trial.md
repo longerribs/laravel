@@ -55,18 +55,21 @@ Paying a platform invoice does not renew a subscriber’s internet package. Rene
 
 ## What Happens When the Trial Ends
 
-Before the trial ends, review the **Platform Billing** page and any pending invoice. If the licence is not renewed, the workspace may be limited or access may be blocked until payment is completed.
+Before the trial ends, review the **Platform Billing** page and any pending invoice. If the licence is not renewed, the workspace may be limited or access may be blocked until payment is completed. The dashboard shows the same renewal prompt when a platform invoice is waiting.
 
 To renew:
 
 1. Open **Platform Billing**.
-2. Review the pending invoice, service period, and the exact total amount.
+2. Review the pending invoice and service period.
 3. Select **Pay and renew licence**.
-4. Choose the available payment method and enter the required phone number.
-5. Approve the payment prompt on your phone.
-6. Wait for the confirmation on screen before closing the page.
+4. Review the updated total. It may include AI usage recorded after the invoice was created.
+5. Choose the available payment method and enter the required phone number.
+6. Approve the payment prompt on your phone.
+7. Wait for the confirmation on screen before closing the page.
 
-Pay the exact total shown. A different amount, such as a partial payment, cannot be matched to the invoice automatically and will be marked as failed. If the invoice includes ELARA AI charges, the total already includes them.
+The total in the payment window is the amount requested on your phone. If AI usage grows before you pay, the total updates and you are asked to confirm again. No money is taken until you approve the prompt. Pay the exact total shown; a different amount, such as a partial payment, cannot be matched automatically.
+
+If your licence has already expired with unpaid AI usage, open **Platform Billing**. The invoice shown there combines the renewal and the unpaid AI usage, so one payment renews the licence and settles the AI charges. If an AI-only **true-up** invoice appears first, ALPHACONNECT replaces it with the combined invoice when you open **Platform Billing**. The exception is when an M-Pesa prompt for the AI invoice is already on your phone — let it finish or expire, then reopen **Platform Billing**.
 
 A receipt can be viewed or printed from the billing page. Older invoices are available under **Platform Invoices**.
 
