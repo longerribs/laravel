@@ -5,6 +5,8 @@ use App\Http\Controllers\AIController;
 use App\Http\Controllers\AIConversationController;
 use App\Http\Controllers\PPPoEController;
 use App\Http\Middleware\AuthenticateOutreachRequest;
+use App\Http\Middleware\EnsurePlatformOperator;
+use App\Http\Middleware\VerifyMpesaCallback;
 use App\Modules\Outreach\Controllers\SmsApiController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -82,19 +84,31 @@ Route::prefix('outreach')->middleware([
     Route::post('/send', [SmsApiController::class, 'send'])->name('api.outreach.send');
     Route::get('/balance', [SmsApiController::class, 'balance'])->name('api.outreach.balance');
     Route::get('/history', [SmsApiController::class, 'history'])->name('api.outreach.history');
-    Route::post('/topup', [SmsApiController::class, 'topup'])->name('api.outreach.topup');
+    Route::post('/topup', [SmsApiController::class, 'topup'])->middleware('throttle:10,1')->name('api.outreach.topup');
     Route::get('/topup/status', [SmsApiController::class, 'topupStatus'])->name('api.outreach.topup.status');
-    Route::post('/award', [SmsApiController::class, 'awardUnits'])->name('api.outreach.award');
     Route::post('/settings', [SmsApiController::class, 'updateSettings'])->name('api.outreach.settings.update');
     Route::post('/api-key', [SmsApiController::class, 'saveApiKey'])->name('api.outreach.apikey.save');
     Route::post('/api-key/regenerate', [SmsApiController::class, 'regenerateApiKey'])->name('api.outreach.apikey.regenerate');
     Route::post('/provider-key', [SmsApiController::class, 'saveProviderKey'])->name('api.outreach.providerkey.save');
 });
 
+// ─── Outreach Platform Operator Actions (Super-Admin Only) ──────
+Route::prefix('outreach')->middleware([
+    EncryptCookies::class,
+    AddQueuedCookiesToResponse::class,
+    StartSession::class,
+    'auth:sanctum,web',
+    EnsurePlatformOperator::class,
+])->group(function () {
+    Route::post('/award', [SmsApiController::class, 'awardUnits'])->name('api.outreach.award');
+});
+
 // ─── Outreach Public Webhooks (No auth required) ───────────────
 Route::prefix('outreach')->group(function () {
     Route::match(['get', 'post'], '/dlr', [SmsApiController::class, 'dlrCallback'])->name('api.outreach.dlr');
-    Route::post('/topup/callback', [SmsApiController::class, 'topupCallback'])->name('api.outreach.topup.callback');
+    Route::post('/topup/callback', [SmsApiController::class, 'topupCallback'])
+        ->middleware(VerifyMpesaCallback::class . ':sms_topup')
+        ->name('api.outreach.topup.callback');
 });
 
 // ─── RouterOS Provisioning & Telemetry Callbacks ───────────────

@@ -391,11 +391,7 @@ onBeforeUnmount(() => {
 
             <div class="border-t border-[var(--border-card)] p-3">
                 <div v-if="suggestionsVisible || isLoadingSuggestions" class="elara-suggestions mb-3">
-                    <div class="mb-2 flex items-center justify-between gap-2">
-                        <div>
-                            <span class="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Try asking</span>
-                            <span class="ml-2 text-[10px] text-[var(--text-muted)]">New suggestions use one AI credit; cached suggestions are free.</span>
-                        </div>
+                    <div class="mb-2 flex items-center justify-end gap-2">
                         <button
                             type="button"
                             class="elara-suggestion-close flex h-7 w-7 items-center justify-center rounded-full"
@@ -517,14 +513,30 @@ onBeforeUnmount(() => {
 }
 
 .elara-suggestion-close {
-    border: 1px solid color-mix(in srgb, #34d399 62%, transparent);
-    color: #34d399;
-    box-shadow: 0 0 12px color-mix(in srgb, #34d399 28%, transparent), inset 0 0 8px color-mix(in srgb, #34d399 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--brand) 62%, #34d399);
+    color: var(--brand);
+    transition: transform 0.2s ease, box-shadow 0.25s ease, background 0.2s ease, border-color 0.2s ease;
+    animation: elara-close-glow 2.4s ease-in-out infinite;
 }
 
 .elara-suggestion-close:hover {
-    background: color-mix(in srgb, #34d399 14%, transparent);
-    box-shadow: 0 0 17px color-mix(in srgb, #34d399 46%, transparent);
+    background: color-mix(in srgb, var(--brand) 16%, transparent);
+    border-color: var(--brand);
+    transform: scale(1.08);
+    box-shadow: 0 0 20px color-mix(in srgb, var(--brand) 55%, transparent), inset 0 0 10px color-mix(in srgb, var(--brand) 24%, transparent);
+}
+
+.elara-suggestion-close:active {
+    transform: scale(0.94);
+}
+
+@keyframes elara-close-glow {
+    0%, 100% {
+        box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 26%, transparent), inset 0 0 6px color-mix(in srgb, var(--brand) 12%, transparent);
+    }
+    50% {
+        box-shadow: 0 0 18px color-mix(in srgb, var(--brand) 48%, transparent), inset 0 0 10px color-mix(in srgb, var(--brand) 20%, transparent);
+    }
 }
 
 .elara-suggestion-toggle {
@@ -544,6 +556,7 @@ onBeforeUnmount(() => {
     .elara-suggestion-chip,
     .elara-suggestion-close {
         transition: none;
+        animation: none;
     }
 }
 </style>

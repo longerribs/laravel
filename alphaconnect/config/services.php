@@ -49,6 +49,15 @@ return [
         'stk_push_url' => env('MPESA_STK_PUSH_URL', 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest'),
         'stk_query_url' => env('MPESA_STK_QUERY_URL', 'https://api.safaricom.co.ke/mpesa/stkpushquery/v1/query'),
         'callback_url' => env('MPESA_CALLBACK_URL', ''),
+        'callback_secret' => env('MPESA_CALLBACK_SECRET', ''),
+        'sms_topup_callback_url' => env('SMS_TOPUP_CALLBACK_URL', ''),
+        'sms_topup_callback_secret' => env('SMS_TOPUP_CALLBACK_SECRET', ''),
+        'callback_ips' => array_values(array_filter(array_map('trim', explode(',', (string) env(
+            'MPESA_CALLBACK_IPS',
+            env('APP_ENV', 'production') === 'production'
+                ? '196.201.214.200,196.201.214.206,196.201.214.207,196.201.214.208,196.201.213.114,196.201.213.44,196.201.212.127,196.201.212.129,196.201.212.136,196.201.212.138,196.201.212.69,196.201.212.74'
+                : ''
+        ))))),
     ],
 
     'talksasa' => [

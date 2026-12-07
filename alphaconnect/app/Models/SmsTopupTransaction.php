@@ -21,16 +21,19 @@ class SmsTopupTransaction extends Model
         'checkout_request_id',
         'phone',
         'amount',
+        'provider_amount',
         'units_credited',
         'mpesa_receipt_number',
         'status',
         'markup_type',
         'markup_value',
         'callback_payload',
+        'callback_source_ip',
     ];
 
     protected $casts = [
         'amount' => 'float',
+        'provider_amount' => 'float',
         'units_credited' => 'float',
         'markup_value' => 'float',
     ];

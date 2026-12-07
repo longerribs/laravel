@@ -115,16 +115,14 @@ class AdversarialHotspotJourneyTest extends TestCase
         ]);
         $this->assertDatabaseHas('hotspot_accesses', [
             'id' => $access->id,
-            'status' => 'pending',
+            'status' => 'active',
         ]);
-        Queue::assertPushed(ActivateHotspotAccess::class, function (ActivateHotspotAccess $job) use ($access): bool {
-            return $job->accessId === $access->id;
-        });
     }
 
     public function test_replayed_success_callback_cannot_create_a_second_payment_or_activation_job(): void
     {
         Queue::fake();
+        $this->fakeSuccessfulStkPush();
         $transaction = $this->pendingTransactionWithAccess('ws_CO_REPLAY_001');
         $payload = $this->successfulCallback('ws_CO_REPLAY_001', 'ADV-RECEIPT-REPLAY', 20.00);
 
@@ -133,16 +131,20 @@ class AdversarialHotspotJourneyTest extends TestCase
 
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseCount('hotspot_accesses', 1);
-        Queue::assertPushed(ActivateHotspotAccess::class, 1);
         $this->assertDatabaseHas('trans_actions_ke', [
             'id' => $transaction->id,
             'status' => 'completed',
+        ]);
+        $this->assertDatabaseHas('hotspot_accesses', [
+            'transaction_id' => $transaction->id,
+            'status' => 'active',
         ]);
     }
 
     public function test_underpayment_cannot_settle_the_transaction_or_grant_access(): void
     {
         Queue::fake();
+        $this->fakeSuccessfulStkPush();
         $transaction = $this->pendingTransactionWithAccess('ws_CO_UNDERPAY_001');
 
         $this->postJson('/payment/callback/mpesa', $this->successfulCallback(
@@ -169,6 +171,7 @@ class AdversarialHotspotJourneyTest extends TestCase
     public function test_overpayment_is_not_silently_accepted_as_a_full_package_purchase(): void
     {
         Queue::fake();
+        $this->fakeSuccessfulStkPush();
         $transaction = $this->pendingTransactionWithAccess('ws_CO_OVERPAY_001');
 
         $this->postJson('/payment/callback/mpesa', $this->successfulCallback(
@@ -227,6 +230,68 @@ class AdversarialHotspotJourneyTest extends TestCase
         $this->assertEquals(720, $access->starts_at->diffInHours($access->expires_at));
     }
 
+    public function test_hotspot_callback_rejects_unauthenticated_ip_or_invalid_secret_with_403(): void
+    {
+        config([
+            'services.mpesa.callback_secret' => 'hotspot_sec_123',
+            'services.mpesa.callback_ips' => ['196.201.214.200'],
+        ]);
+
+        $payload = $this->successfulCallback('ws_CO_MW_HS_1', 'ADV-MW-001', 20.00);
+
+        $this->postJson('/payment/callback/mpesa?k=hotspot_sec_123', $payload)->assertStatus(403);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '196.201.214.200'])
+            ->postJson('/payment/callback/mpesa?k=wrong_sec', $payload)
+            ->assertStatus(403);
+    }
+
+    public function test_hotspot_callback_rejects_when_stk_query_fails(): void
+    {
+        Http::fake([
+            '*oauth/v1/generate*' => Http::response(['access_token' => 'adversarial-test-token'], 200),
+            '*stkpushquery*' => Http::response([
+                'ResponseCode' => '0',
+                'ResultCode' => '1032',
+                'ResultDesc' => 'Cancelled by user',
+            ], 200),
+        ]);
+
+        $transaction = $this->pendingTransactionWithAccess('ws_CO_HS_QFAIL_1');
+
+        $this->postJson('/payment/callback/mpesa', $this->successfulCallback('ws_CO_HS_QFAIL_1', 'ADV-QFAIL-001', 20.00))
+            ->assertOk();
+
+        $this->assertDatabaseHas('trans_actions_ke', [
+            'id' => $transaction->id,
+            'status' => 'failed',
+        ]);
+        $this->assertDatabaseMissing('payments', [
+            'transaction_id' => $transaction->id,
+            'status' => 'completed',
+        ]);
+    }
+
+    public function test_hotspot_initiate_appends_callback_secret_when_configured(): void
+    {
+        config([
+            'services.mpesa.callback_url' => 'https://dab1-197-248-140-205.ngrok-free.app/laravel/alphaconnect/public/payment/callback/mpesa',
+            'services.mpesa.callback_secret' => 'hotspot_sec_123',
+        ]);
+        $this->fakeSuccessfulStkPush();
+
+        $this->postJson('/hotspot/payment/initiate', [
+            'plan_id' => $this->plan->id,
+            'msisdn' => self::CUSTOMER_PHONE,
+            'site_code' => $this->site->site_code,
+        ])->assertOk();
+
+        Http::assertSent(function (HttpRequest $request): bool {
+            return str_contains($request->url(), 'mpesa/stkpush/v1/processrequest')
+                && $request['CallBackURL'] === 'https://dab1-197-248-140-205.ngrok-free.app/laravel/alphaconnect/public/payment/callback/mpesa?k=hotspot_sec_123';
+        });
+    }
+
     private function fakeSuccessfulStkPush(): void
     {
         Http::fake([
@@ -240,6 +305,11 @@ class AdversarialHotspotJourneyTest extends TestCase
                 'ResponseCode' => '0',
                 'ResponseDescription' => 'Success',
                 'CustomerMessage' => 'Success',
+            ], 200),
+            '*stkpushquery*' => Http::response([
+                'ResponseCode' => '0',
+                'ResultCode' => '0',
+                'ResultDesc' => 'The service request is processed successfully.',
             ], 200),
         ]);
     }

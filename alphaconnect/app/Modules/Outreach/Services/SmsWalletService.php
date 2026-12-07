@@ -210,8 +210,21 @@ class SmsWalletService
                 ['balance_units' => 0.0000, 'reserved_units' => 0.0000]
             );
 
-            // Lock row for update
+            // Lock row for update before checking ledger idempotency
             $wallet = SmsWallet::where('id', $wallet->id)->lockForUpdate()->first();
+
+            if ($reference !== '') {
+                $alreadyCredited = SmsWalletLedger::where('tenant_id', $tenantId)
+                    ->where('entry_type', 'credit')
+                    ->where('reference', $reference)
+                    ->exists();
+
+                if ($alreadyCredited) {
+                    Log::info("SmsWalletService: Duplicate credit skipped for tenant {$tenantId} with reference [{$reference}]");
+                    return false;
+                }
+            }
+
             $wallet->balance_units += $units;
             $wallet->save();
 
@@ -220,7 +233,7 @@ class SmsWalletService
                 'tenant_id' => $tenantId,
                 'entry_type' => 'credit',
                 'units' => $units,
-                'reference' => $reference,
+                'reference' => $reference !== '' ? $reference : null,
                 'note' => $note ?: "Wallet topup - {$units} units credited",
             ]);
 

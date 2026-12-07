@@ -181,13 +181,14 @@ class SmsApiController extends Controller
      */
     public function topupStatus(Request $request): JsonResponse
     {
+        $tenantId = $this->getTenantId($request);
         $checkoutId = $request->query('checkout_request_id');
 
         if (empty($checkoutId)) {
             return response()->json(['success' => false, 'message' => 'Missing checkout_request_id'], 400);
         }
 
-        $status = $this->topupService->checkStatus($checkoutId);
+        $status = $this->topupService->checkStatus($checkoutId, $tenantId);
 
         return response()->json($status);
     }
@@ -198,12 +199,13 @@ class SmsApiController extends Controller
      */
     public function awardUnits(Request $request): JsonResponse
     {
-        $tenantId = $this->getTenantId($request);
-
         $validated = $request->validate([
-            'units'  => ['required', 'numeric', 'min:1'],
-            'reason' => ['nullable', 'string', 'max:255'],
+            'tenant_id' => ['required', 'integer', 'exists:tenants,id'],
+            'units'     => ['required', 'numeric', 'min:1'],
+            'reason'    => ['nullable', 'string', 'max:255'],
         ]);
+
+        $tenantId = (int) $validated['tenant_id'];
 
         $units = (float) $validated['units'];
         $reason = $validated['reason'] ?: 'Complimentary operator bonus tokens';
@@ -345,7 +347,7 @@ class SmsApiController extends Controller
             $payload = json_decode($request->getContent(), true) ?: [];
         }
 
-        $result = $this->topupService->handleMpesaCallback($payload);
+        $result = $this->topupService->handleMpesaCallback($payload, $request->ip());
 
         return response()->json([
             'ResultCode' => 0,

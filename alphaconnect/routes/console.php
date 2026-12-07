@@ -24,6 +24,9 @@ Schedule::command('hotspot:reconcile')->everyMinute();
 // This keeps the service resilient without a persistent queue worker dependency.
 Schedule::command('sms:process-pending --limit=50')->everyTwoMinutes();
 
+// Reconcile stale pending SMS top-up transactions via Daraja STK Query.
+Schedule::command('sms:reconcile-topups --limit=50')->everyFiveMinutes()->withoutOverlapping();
+
 // PPPoE subscription lifecycle: advance states, send lifecycle SMS.
 // Runs once daily at 08:00 EAT (05:00 UTC).
 Schedule::command('pppoe:lifecycle-tick')->dailyAt('05:00');

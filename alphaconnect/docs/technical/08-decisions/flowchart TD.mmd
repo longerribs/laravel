@@ -1,8 +1,0 @@
-flowchart TD
-A[Dashboard GET /dashboard] --> B[Resolve tenant for authenticated user]
-B --> C{tenant_onboardings table exists?}
-C -->|Yes| D[Load onboarding status]
-D --> E[Render dashboard and retry-ready state]
-C -->|Migration pending| F[42S02 table missing]
-F --> G[Apply migrate --force]
-G --> C

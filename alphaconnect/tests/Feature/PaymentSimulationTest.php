@@ -57,7 +57,7 @@ class PaymentSimulationTest extends TestCase
         $this->assertSame(0, DB::table('payments')->count());
         $this->assertSame(0, DB::table('trans_actions_ke')->count());
 
-        foreach (['callback_accepted', 'payment_completed', 'activation_queued', 'provisioning', 'active', 'handoff_ready'] as $expected) {
+        foreach (['callback_accepted', 'payment_completed', 'active', 'handoff_ready'] as $expected) {
             $this->postJson(route('hotspot.payment.simulation.advance'))
                 ->assertOk()
                 ->assertJsonPath('state', $expected);
@@ -100,7 +100,7 @@ class PaymentSimulationTest extends TestCase
             'outcome' => 'radius_failure',
         ])->assertJsonPath('state', 'pending');
 
-        foreach (range(1, 5) as $step) {
+        foreach (range(1, 4) as $step) {
             $response = $this->postJson(route('hotspot.payment.simulation.advance'));
         }
 

@@ -151,7 +151,7 @@ The current form uses the existing guest layout and shared controls, but has not
 | Tenant API keys | [TenantApiKey.php](../../../app/Models/TenantApiKey.php) and [2026_11_07_000001_create_tenant_api_keys_table.php](../../../database/migrations/2026_11_07_000001_create_tenant_api_keys_table.php) exist | PARTIALLY READY | Hashing, prefixes, expiry, permission scopes, rate limits, key rotation | Extend the model to include `key_hash`, `scopes`, `expires_at`, `revoked_at`, `last_used_at`, `rate_limit` |
 | Key scopes and permissions | None found | NOT READY | Read-only vs read-write policy matrix | Add explicit permission model and policy checks |
 | Webhook registration | No generic tenant webhook registry found | NOT READY | `webhook_endpoints`, `webhook_events`, `webhook_deliveries` | Build a tenant-owned webhook registry with retries and status tracking |
-| HMAC verification | No request signing or secret validation found | NOT READY | Secret generation, timestamp validation, HMAC-SHA256, replay protection | Verify signatures before processing any external callback |
+| HMAC verification | No request signing or secret validation found; inbound Daraja callbacks cannot be signed by Safaricom | NOT READY | Provider-appropriate auth: HMAC for signing providers, IP allowlist + secret URL + STK re-query for Daraja, replay protection | Verify inbound caller authenticity before processing any external callback |
 | Rate limiting | No API throttling layer in the app API routes | NOT READY | Per-key and per-tenant throttling | Add Laravel throttle plus custom per-key quotas |
 | Incremental sync | Some filters exist in controllers, but not an API-wide standard | PARTIALLY READY | `updated_since`, cursor pagination, sync tokens | Add a dedicated sync contract around `updated_since` and pagination |
 | External write operations | Wallet credit flow exists in [SmsApiController.php](../../../app/Modules/Outreach/Controllers/SmsApiController.php) | NOT READY | Policy-controlled financial writes, idempotency keys, audit trail | Require verified provider confirmation and explicit permissions before writes |
@@ -184,8 +184,9 @@ The current form uses the existing guest layout and shared controls, but has not
    - Maintain per-tenant registration of webhook URLs and retry policy.
    - Record delivery status, attempts, and failure reasons.
 
-6. Webhook signing and delivery security
-   - Use HMAC-SHA256 with a tenant-specific secret.
+6. Outbound webhook signing and delivery security (not inbound M-Pesa)
+   - Use HMAC-SHA256 with a tenant-specific secret for webhooks **you send to tenants/integrators**.
+   - Do not attempt HMAC on inbound Safaricom Daraja callbacks; Daraja does not sign them. Authenticate those via IP allowlist, callback URL secret, and `queryStkPush()` re-verification.
    - Include timestamp and nonce checks.
    - Reject stale or replayed events.
    - Log delivery history and allow manual retry.
@@ -237,13 +238,14 @@ Recommended new database structures:
 | Severity | Risk | Affected files | Technical evidence | Impact | Recommended remediation |
 |---|---|---|---|---|---|
 | Critical | Plaintext API key storage | [TenantApiKey.php](../../../app/Models/TenantApiKey.php), [2026_11_07_000001_create_tenant_api_keys_table.php](../../../database/migrations/2026_11_07_000001_create_tenant_api_keys_table.php), [SmsApiController.php](../../../app/Modules/Outreach/Controllers/SmsApiController.php) | The model stores `api_key` directly and compares against the raw input | Compromised DB exposes active tenant API access immediately | Store only a hash; keep prefix visible for identification only |
-| Critical | Unauthenticated public callback endpoints | [routes/api.php](../../../routes/api.php), [CallbackController.php](../../../app/Http/Controllers/Payment/CallbackController.php), [SmsApiController.php](../../../app/Modules/Outreach/Controllers/SmsApiController.php) | Public POST callback routes accept payloads without signature or secret checks | Attackers can forge provider events and manipulate financial or operational state | Require authenticated provider secrets, HMAC verification, and IP allowlists |
-| High | Missing HMAC verification for webhooks | [CallbackController.php](../../../app/Http/Controllers/Payment/CallbackController.php), [SmsTopupService.php](../../../app/Modules/Outreach/Services/SmsTopupService.php) | Callback payloads are accepted when the structural shape is valid | Replay and spoofing of payment or SMS events | Validate signatures and reject stale or duplicated event IDs |
+| Critical | Unauthenticated public callback endpoints (TalkSasa & RouterOS) | [routes/api.php](../../../routes/api.php), [SmsApiController.php](../../../app/Modules/Outreach/Controllers/SmsApiController.php), [RouterProvisioningController.php](../../../app/Modules/Network/Controllers/RouterProvisioningController.php) | `/api/outreach/dlr`, `/api/routers/provision/callback`, and `/api/routers/heartbeat` accept payloads without signature, token, or IP checks (M-Pesa routes now use `VerifyMpesaCallback` + `queryStkPush()`) | Attackers can forge DLR or router provisioning/heartbeat events | Add provider-appropriate auth: TalkSasa → signature if offered else IP allowlist; RouterOS → per-router token; reject stale/duplicate events |
 | High | Weak external tenant isolation | [AuthenticateOutreachRequest.php](../../../app/Http/Middleware/AuthenticateOutreachRequest.php), [User.php](../../../app/Models/User.php), [PackageController.php](../../../app/Modules/Network/Controllers/PackageController.php) | The request resolves a tenant from a token or session but does not provide a single centralized API policy layer | Cross-tenant exposure or accidental data bleed | Enforce a single tenant resource policy for all external API access |
-| High | External financial writes without strict authorization | [SmsApiController.php](../../../app/Modules/Outreach/Controllers/SmsApiController.php), [SmsTopupService.php](../../../app/Modules/Outreach/Services/SmsTopupService.php) | Wallet credit and top-up flows are callable through API endpoints | A compromised key can award units or trigger funds-related behavior | Require privileged operator access and idempotent verification before financial writes |
+| High | External financial writes without strict authorization | [SmsApiController.php](../../../app/Modules/Outreach/Controllers/SmsApiController.php) | `/api/outreach/award` is now locked to `is_super_admin` (`EnsurePlatformOperator`); other future write endpoints still need a centralized policy layer | Compromised tenant keys could trigger non-operator writes if new endpoints are added without policy checks | Require privileged operator access and idempotent verification before financial writes |
 | Medium | No centralized API audit trail | [routes/api.php](../../../routes/api.php) | No request log or audit table is present | Hard to investigate abuse or trace integration issues | Add request logging and delivery history tables |
 
-> Confirmed issues are the plaintext API key handling, unauthenticated public callback acceptance, and missing request signing. Everything else should be treated as an architectural risk until the corresponding API layer is implemented and validated.
+> Confirmed issues are the plaintext API key handling, unauthenticated public callback acceptance, and missing inbound caller authentication. Everything else should be treated as an architectural risk until the corresponding API layer is implemented and validated.
+>
+> **Provider capability note:** Safaricom Daraja STK callbacks do not support HMAC or payload signatures. Do not add HMAC validation to `/payment/callback/mpesa` or `/api/outreach/topup/callback` — it would reject every genuine payment. Authenticate M-Pesa callbacks with source IP allowlisting, a secret token in the callback URL, and authoritative `DarajaClient::queryStkPush()` re-verification before finalizing. Reserve HMAC signing for providers that actually sign payloads (outbound tenant webhooks and any downstream provider that offers it); TalkSasa DLR signing must be confirmed against their current API before relying on it.
 
 ### F. Implementation Roadmap
 
@@ -317,7 +319,7 @@ Recommended new database structures:
 5. What are the biggest security and financial integrity risks?
    - Plaintext key storage
    - Unauthenticated callback acceptance
-   - Missing webhook signing and replay protection
+   - Missing inbound caller authentication (M-Pesa cannot sign; needs allowlist + STK re-query) and replay protection
    - Cross-tenant leakage or unsafe fallback defaults
    - Unverified financial writes and wallet credits
 
@@ -336,6 +338,33 @@ Recommended new database structures:
    - Full developer portal and advanced API analytics
    - Deep external CRM and ERP sync features
    - Large-scale inventory synchronization and automation integrations
+
+### H. SMS Top-Up Callback Hardening — Runtime Gap (2026-12-07)
+
+**Status:** Phase 1 and Phase 2 are implemented and test-green; Phase 2 source-IP allowlisting is not active at runtime.
+
+The two-phase rollout in [SMS Top-Up Callback Security Plan](sms-topup-callback-security-plan.md) is complete in application code:
+
+- **Phase 1 (deployed):** callback amount and receipt validation, stored amount kept immutable (`provider_amount` records the provider value), database idempotency on `checkout_request_id`, `mpesa_receipt_number`, and `(tenant_id, entry_type, reference)`, tenant-scoped `topupStatus()`, and operator-only `/award`.
+- **Phase 2 (coded):** `VerifyMpesaCallback` on both callback routes, secret `?k=` appended to the SMS top-up URL and the shared `/payment/callback/mpesa` (including the explicit platform-license URL), `queryStkPush()` re-verification for SMS and hotspot, and `sms:reconcile-topups` scheduled every five minutes.
+- **Verification:** 27 tests passed (112 assertions) across [SmsTopupSecurityTest.php](../../../tests/Feature/SmsTopupSecurityTest.php), [HotspotPaymentTest.php](../../../tests/Feature/HotspotPaymentTest.php), and [AdversarialHotspotJourneyTest.php](../../../tests/Feature/AdversarialHotspotJourneyTest.php).
+
+**Open gap — source IP allowlist and trusted proxies:**
+
+- `MPESA_CALLBACK_IPS` is absent from the runtime `.env`; with `APP_ENV=local`, [config/services.php](../../../config/services.php) resolves `services.mpesa.callback_ips` to an empty list. Only the callback secret and STK re-query controls are currently active.
+- The Safaricom 12-IP default applies only when the environment key is omitted. An explicit empty `MPESA_CALLBACK_IPS=` disables IP filtering in every environment, including production.
+- No trusted-proxy configuration exists: [bootstrap/app.php](../../../bootstrap/app.php) registers no `TrustProxies` middleware. Behind ngrok, Cloudflare, or a load balancer, `$request->ip()` returns the proxy address, so enabling the allowlist in that topology would reject every genuine callback.
+- Callback secrets are set in the local `.env`, but production environment and config-cache parity are unverified.
+
+**Required before production:**
+
+1. Configure trusted proxies for the actual ingress (tunnel, reverse proxy, or load balancer) and confirm `$request->ip()` returns the real Safaricom source address.
+2. Set `MPESA_CALLBACK_IPS` to Safaricom's published gateway IPs, or omit the key to use the built-in production default.
+3. Set `MPESA_CALLBACK_SECRET` and `SMS_TOPUP_CALLBACK_SECRET`, then run `php artisan config:cache` and verify the resolved values.
+4. Exercise a real callback through the production ingress for SMS top-up, hotspot, and platform-license payments before declaring Phase 2 live.
+5. Keep the host scheduler running so `sms:reconcile-topups` settles stale pending top-ups.
+
+Related code anchors: [VerifyMpesaCallback.php](../../../app/Http/Middleware/VerifyMpesaCallback.php), [SmsTopupService.php](../../../app/Modules/Outreach/Services/SmsTopupService.php), [PaymentCallbackProcessor.php](../../../app/Services/Payments/PaymentCallbackProcessor.php), [ReconcileSmsTopups.php](../../../app/Console/Commands/ReconcileSmsTopups.php), [config/services.php](../../../config/services.php).
 
 ---
 
@@ -647,6 +676,25 @@ Before deployment: verify deployment secrets and cached configuration do not ret
 ## ELARA & Tenant Financial Integrity / Profitability (2026-12-03)
 
 **Status:** Audit completed; implementation outstanding. The former P0 #2 (direct/cash/card/bank settlement locking and duplicate-payment prevention) has since been implemented and removed from this list.
+
+---
+
+## M-Pesa Callback & SMS Top-Up Security — Remaining Gaps (2026-12-08)
+
+**Status:** Core SMS top-up & hotspot callback hardening implemented ([sms-topup-callback-security-plan.md](./sms-topup-callback-security-plan.md)); the following items remain partial or outstanding:
+
+1. **IP Allowlist is inactive in `local` (`.env`):**
+   - [services.php](../../../config/services.php#L55-L59) only defaults `callback_ips` to Safaricom's 12 gateway IPs when `APP_ENV=production`.
+   - Because `.env` has `APP_ENV=local` and `MPESA_CALLBACK_IPS` is not set in `.env`, `VerifyMpesaCallback` currently skips the IP check in local/ngrok testing (only `?k=<secret>` is enforced).
+2. **`TrustProxies` not verified for production proxies:**
+   - `VerifyMpesaCallback` relies on `$request->ip()`. Behind Nginx/Cloudflare/ngrok, `TrustProxies` must be configured so `$request->ip()` resolves to Safaricom's egress IP rather than the proxy IP.
+3. **`sms:reconcile-topups` has no automated test & needs scheduler:**
+   - [ReconcileSmsTopups.php](../../../app/Console/Commands/ReconcileSmsTopups.php) is scheduled in [console.php](../../../routes/console.php#L27-L28), but has no dedicated feature test, and on Windows/XAMPP it will only run automatically if `php artisan schedule:run` is registered in Task Scheduler.
+4. **`PlatformLicensingService::handleMpesaCallback()` (adjacent route):**
+   - `/payment/callback/mpesa` now has `VerifyMpesaCallback` and `DarajaClient` appends `?k=`, but `PlatformLicensingService::handleMpesaCallback()` still lacks a duplicate `mpesa_receipt_number` check and `queryStkPush()` verification.
+5. **Other unauthenticated public webhook routes & plaintext keys:**
+   - `POST /api/outreach/dlr` (TalkSasa DLR) and `POST /api/routers/provision/callback` + `POST /api/routers/heartbeat` ([routes/api.php](../../../routes/api.php#L105-L116)) still lack caller authentication.
+   - `TenantApiKey` ([TenantApiKey.php](../../../app/Models/TenantApiKey.php)) still stores/compares `api_key` in plaintext.
 
 The 2026-12-03 audit identified strong ELARA billing foundations plus the following profitability-critical gaps:
 

@@ -105,6 +105,14 @@ class DarajaClient
         $stkUrl = $this->config['stk_push_url'] ?? 'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest';
         $finalCallbackUrl = $callbackUrl ?: ($this->config['callback_url'] ?? url('/payment/callback/mpesa'));
 
+        if ($callbackUrl === null || str_contains($finalCallbackUrl, '/payment/callback/mpesa')) {
+            $callbackSecret = (string) ($this->config['callback_secret'] ?? '');
+            if ($callbackSecret !== '' && ! str_contains($finalCallbackUrl, 'k=')) {
+                $separator = str_contains($finalCallbackUrl, '?') ? '&' : '?';
+                $finalCallbackUrl .= $separator . 'k=' . urlencode($callbackSecret);
+            }
+        }
+
         $payload = [
             'BusinessShortCode' => $businessShortCode,
             'Password' => $password,

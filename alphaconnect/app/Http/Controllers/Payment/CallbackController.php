@@ -48,7 +48,7 @@ class CallbackController extends Controller
         }
 
         try {
-            $this->callbackProcessor->process($payload);
+            $this->callbackProcessor->process($payload, $request->ip());
         } catch (\Throwable $e) {
             // Log sanitized failure — no payload dump
             Log::error("Callback processing exception for CheckoutID [{$checkoutId}]: " . $e->getMessage());

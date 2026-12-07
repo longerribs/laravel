@@ -292,6 +292,11 @@ class PaymentController extends Controller
             return response()->json(['success' => false, 'message' => 'Transaction not found.'], 404);
         }
 
+        if ($transaction->status === 'pending' && ! empty($transaction->callback_payload)) {
+            app(\App\Services\Payments\PaymentCallbackProcessor::class)->process($transaction->callback_payload, $request->ip());
+            $transaction->refresh();
+        }
+
         $access = $transaction->hotspotAccess;
         $isReady = ($transaction->status === 'completed' && $access && $access->status === 'active');
 

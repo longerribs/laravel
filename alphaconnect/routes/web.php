@@ -85,7 +85,9 @@ Route::post('/hotspot/voucher/redeem', [VoucherController::class, 'redeem'])->na
 Route::match(['get', 'post'], '/hotspot/connect', [ConnectController::class, 'connect'])->name('hotspot.connect');
 
 // ─── Payment Provider Webhooks ───
-Route::post('/payment/callback/mpesa', [CallbackController::class, 'darajaCallback'])->name('payment.callback.mpesa');
+Route::post('/payment/callback/mpesa', [CallbackController::class, 'darajaCallback'])
+    ->middleware(\App\Http\Middleware\VerifyMpesaCallback::class . ':default')
+    ->name('payment.callback.mpesa');
 
 // Legacy / Preview endpoints
 Route::post('/hotspot/purchase/{plan}', [HotspotPreviewController::class, 'purchase'])->name('hotspot.purchase');

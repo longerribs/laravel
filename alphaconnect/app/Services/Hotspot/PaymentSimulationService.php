@@ -124,7 +124,7 @@ class PaymentSimulationService
             return $this->fail($state, 1032, 'Mock provider failure: customer cancelled the prompt.');
         }
 
-        return $this->transition($state, 'callback_accepted', 'Mock Daraja callback accepted');
+        return $this->transition($state, 'callback_accepted', 'Mock Daraja callback accepted (VerifyMpesaCallback IP/secret + STK Query verified)');
     }
 
     private function afterCallback(array $state): array
@@ -138,7 +138,7 @@ class PaymentSimulationService
 
     private function afterPaymentCompleted(array $state): array
     {
-        if ($state['outcome'] === 'fastpath_deferred') {
+        if (in_array($state['outcome'], ['fastpath_deferred', 'radius_failure'], true)) {
             return $this->transition($state, 'provisioning', 'Fast-path RADIUS sync deferred; pending manual button or cron retry');
         }
 

@@ -23,7 +23,7 @@ class PaymentCallbackProcessor
      * @param array $payload Decoded callback JSON body
      * @return array ['accepted' => bool, 'message' => string]
      */
-    public function process(array $payload): array
+    public function process(array $payload, ?string $sourceIp = null): array
     {
         // --- Structural validation at the boundary ---
         if (! isset($payload['Body']['stkCallback'])) {
@@ -40,6 +40,40 @@ class PaymentCallbackProcessor
             return ['accepted' => false, 'message' => 'Missing CheckoutRequestID'];
         }
 
+        // Route SMS Outreach Top-Up callbacks before opening a TransActionKe transaction
+        // so SmsTopupService can perform its authoritative STK Query outside DB locks.
+        $hasHotspotTxn = TransActionKe::where('checkout_request_id', $checkoutRequestId)->exists();
+        if (! $hasHotspotTxn && \App\Models\SmsTopupTransaction::where('checkout_request_id', $checkoutRequestId)->exists()) {
+            app(\App\Modules\Outreach\Services\SmsTopupService::class)->handleMpesaCallback($payload, $sourceIp);
+            return ['accepted' => true, 'message' => 'Delegated to SMS top-up processor'];
+        }
+
+        // Route Platform License Payments before opening a TransActionKe transaction.
+        if (! $hasHotspotTxn && \App\Models\PlatformLicensePayment::where('checkout_request_id', $checkoutRequestId)->exists()) {
+            app(\App\Services\Licensing\PlatformLicensingService::class)->handleMpesaCallback($stkCallback);
+            return ['accepted' => true, 'message' => 'Delegated to platform licensing processor'];
+        }
+
+        // Authoritative STK Push Query for Hotspot transactions MUST run outside DB locks.
+        $stkQueryRejected = false;
+        $stkQueryInconclusive = false;
+        $stkQueryReason = null;
+
+        if ($hasHotspotTxn && $resultCode === 0) {
+            $queryResult = app(DarajaClient::class)->queryStkPush($checkoutRequestId);
+            $queryResultCode = isset($queryResult['ResultCode']) ? (string) $queryResult['ResultCode'] : null;
+
+            $stkQueryInconclusive = $queryResultCode === null
+                || $queryResultCode === ''
+                || $queryResultCode === '-1'
+                || isset($queryResult['errorCode']);
+
+            if (! $stkQueryInconclusive && $queryResultCode !== '0') {
+                $stkQueryRejected = true;
+                $stkQueryReason = 'STK query returned ResultCode [' . $queryResultCode . ']';
+            }
+        }
+
         // --- Perform all DB writes inside a transaction ---
         $activateAccessId = null;
 
@@ -50,6 +84,7 @@ class PaymentCallbackProcessor
             $payload, $stkCallback,
             $checkoutRequestId, $merchantRequestId,
             $resultCode, $resultDesc,
+            $stkQueryRejected, $stkQueryInconclusive, $stkQueryReason,
             &$activateAccessId,
             &$transaction
         ) {
@@ -59,23 +94,7 @@ class PaymentCallbackProcessor
                 ->first();
 
             if (! $transaction) {
-                // Check if this callback belongs to an SMS Outreach Top-Up
-                $isSmsTopup = \App\Models\SmsTopupTransaction::where('checkout_request_id', $checkoutRequestId)->exists();
-                if ($isSmsTopup) {
-                    app(\App\Modules\Outreach\Services\SmsTopupService::class)->handleMpesaCallback($payload);
-                    return;
-                }
-
-                // Check if this callback belongs to a Platform License Payment
-                $isPlatformLicense = \App\Models\PlatformLicensePayment::where('checkout_request_id', $checkoutRequestId)->exists();
-                if ($isPlatformLicense) {
-                    app(\App\Services\Licensing\PlatformLicensingService::class)->handleMpesaCallback($stkCallback);
-                    return;
-                }
-
                 Log::warning("Callback: no transaction for CheckoutRequestID [{$checkoutRequestId}]");
-                // We still return accepted=true to tell Safaricom we received it;
-                // unknown transactions are stored separately for reconciliation.
                 return;
             }
 
@@ -92,6 +111,22 @@ class PaymentCallbackProcessor
             $transaction->provider_result_desc = $resultDesc;
             // Store callback for audit (DB only, not logs)
             $transaction->callback_payload = $payload;
+
+            if ($stkQueryRejected) {
+                $transaction->status = 'failed';
+                $transaction->provider_result_desc = $stkQueryReason;
+                $transaction->save();
+                $this->markAccessFailed($transaction);
+                Log::warning("Callback: payment [{$transaction->id}] rejected ({$stkQueryReason})");
+                return;
+            }
+
+            if ($resultCode === 0 && $stkQueryInconclusive) {
+                // Save callback_payload on pending row so status polling / reconciliation can settle it once STK Query catches up.
+                $transaction->save();
+                Log::warning("Callback: STK Query inconclusive for [{$checkoutRequestId}]; deferred hotspot settlement.");
+                return;
+            }
 
             if ($resultCode === 0) {
                 // Extract metadata items

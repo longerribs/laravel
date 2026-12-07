@@ -24,6 +24,15 @@ class HotspotPaymentTest extends TestCase
     {
         parent::setUp();
 
+        Http::fake([
+            '*oauth/v1/generate*' => Http::response(['access_token' => 'test_token', 'expires_in' => '3599'], 200),
+            '*stkpushquery*' => Http::response([
+                'ResponseCode' => '0',
+                'ResultCode' => '0',
+                'ResultDesc' => 'The service request is processed successfully.',
+            ], 200),
+        ]);
+
         $this->tenant = Tenant::create([
             'uuid' => 'tenant-test-1',
             'name' => 'AlphaTest ISP',
