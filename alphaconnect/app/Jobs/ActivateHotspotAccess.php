@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Jobs\Concerns\InteractsWithTenantContext;
 use App\Models\HotspotAccess;
 use App\Services\Hotspot\AccessActivationService;
 use Illuminate\Bus\Queueable;
@@ -13,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 
 class ActivateHotspotAccess implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, InteractsWithTenantContext, Queueable, SerializesModels;
 
     /** Retry up to 3 times with exponential backoff */
     public int $tries = 3;
@@ -47,7 +48,9 @@ class ActivateHotspotAccess implements ShouldQueue
         }
 
         // activate() throws on RADIUS failure, triggering job retry
-        $activationService->activate($access);
+        $this->runInTenantContext($access->tenant_id, function () use ($activationService, $access): void {
+            $activationService->activate($access);
+        });
     }
 
     /**

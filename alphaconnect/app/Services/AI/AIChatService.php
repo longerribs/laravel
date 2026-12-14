@@ -3,6 +3,8 @@
 namespace App\Services\AI;
 
 use App\Models\AiConversation;
+use App\Services\AI\Agent\AgentLoop;
+use App\Services\AI\Tools\ToolContext;
 use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -14,6 +16,7 @@ class AIChatService
         protected DocumentationRetrievalService $documentationRetrievalService,
         protected GeminiProvider $geminiProvider,
         protected FrequentQuestionService $frequentQuestionService,
+        protected ?AgentLoop $agentLoop = null,
     ) {}
 
     public function reply(AiConversation $conversation, string $message): string
@@ -99,6 +102,42 @@ class AIChatService
         $prompt = $this->promptBuilder->build($message, $documents);
 
         return $this->geminiProvider->stream($prompt, $onChunk, $onModel);
+    }
+
+    public function replyWithTools(ToolContext $ctx, string $message): array
+    {
+        $this->frequentQuestionService->record($ctx->tenant->id, $message);
+        $documents = (bool) config('ai.tools.include_docs', true)
+            ? $this->documentationRetrievalService->search($message)
+            : [];
+
+        $loop = $this->agentLoop ?? app(AgentLoop::class);
+        $agentResult = $loop->run($ctx, $message, $documents, stream: false);
+        $result = $agentResult->toControllerResult();
+        $result['content'] = $this->formatHumanReadable((string) ($result['content'] ?? ''));
+        $result['text'] = $result['content'];
+
+        return $result;
+    }
+
+    public function streamReplyWithTools(
+        ToolContext $ctx,
+        string $message,
+        Closure $onChunk,
+        ?callable $onToolStart = null
+    ): array {
+        $this->frequentQuestionService->record($ctx->tenant->id, $message);
+        $documents = (bool) config('ai.tools.include_docs', true)
+            ? $this->documentationRetrievalService->search($message)
+            : [];
+
+        $loop = $this->agentLoop ?? app(AgentLoop::class);
+        $agentResult = $loop->run($ctx, $message, $documents, stream: true, onChunk: $onChunk, onToolStart: $onToolStart);
+        $result = $agentResult->toControllerResult();
+        $result['content'] = $this->formatHumanReadable((string) ($result['content'] ?? ''));
+        $result['text'] = $result['content'];
+
+        return $result;
     }
 
     public function formatHumanReadable(string $text): string

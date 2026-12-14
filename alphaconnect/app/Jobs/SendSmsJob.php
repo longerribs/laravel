@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Jobs\Concerns\InteractsWithTenantContext;
 use App\Models\SmsRequest;
 use App\Modules\Outreach\Services\SmsSendService;
 use App\Modules\Outreach\Services\SmsWalletService;
@@ -20,7 +21,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class SendSmsJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, InteractsWithTenantContext, Queueable, SerializesModels;
 
     public int $tries = 3;
     public int $backoff = 5;
@@ -37,6 +38,8 @@ class SendSmsJob implements ShouldQueue
             return;
         }
 
-        app(SmsSendService::class)->processSmsRequest($smsRequest);
+        $this->runInTenantContext($smsRequest->tenant_id, function () use ($smsRequest): void {
+            app(SmsSendService::class)->processSmsRequest($smsRequest);
+        });
     }
 }

@@ -176,7 +176,7 @@ Use these implementation locations as starting points, then verify the current e
 
 | Concern | Location | Behavior to verify |
 |---|---|---|
-| Tenant provider credentials | `sms_api_keys` table; `App\\Models\\SmsApiKey` | Check `tenant_id`, `provider`, and active status. The credential value is secret and must not be exposed. |
+| Legacy tenant provider credentials (removed) | `sms_api_keys` table was dropped by `database/migrations/2026_11_07_000002_drop_sms_api_keys_table.php`; `App\\Models\\SmsApiKey` no longer exists | Per-tenant SMS provider keys are gone. Do not test or reference them; SMS credentials are platform-level only (see the next two rows). |
 | Tenant sender ID and SMS preferences | `sms_settings` table; `App\\Models\\SmsSetting` | Resolve the sender ID and category-specific opt-in from the tenant row. |
 | Global TalkSasa fallback configuration | `config/services.php` (`services.talksasa`) and `.env` (`TALKSASA_API_KEY`, `TALKSASA_URL`, `TALKSASA_DEFAULT_SENDER_ID` / `TALKSASA_SENDER_ID`) | Application config may be cached; inspect effective config without printing secret values. |
 | Outreach provider-key precedence | `App\\Modules\\Outreach\\Services\\SmsSendService::processSmsRequest` | Latest active tenant row where provider is `talksasa` takes precedence; global configured/env key is fallback when no tenant key exists. |

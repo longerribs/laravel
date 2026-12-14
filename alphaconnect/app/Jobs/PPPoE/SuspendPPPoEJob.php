@@ -2,6 +2,7 @@
 
 namespace App\Jobs\PPPoE;
 
+use App\Jobs\Concerns\InteractsWithTenantContext;
 use App\Models\PPPoEService;
 use App\Services\PPPoE\PPPoESyncService;
 use Illuminate\Bus\Queueable;
@@ -14,7 +15,7 @@ use Exception;
 
 class SuspendPPPoEJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, InteractsWithTenantContext, Queueable, SerializesModels;
 
     public $tries = 3;
     public $backoff = [10, 60, 300];
@@ -26,7 +27,7 @@ class SuspendPPPoEJob implements ShouldQueue
         Log::info("Suspending PPPoE service: {$this->service->username}");
 
         try {
-            $result = $syncService->suspend($this->service);
+            $result = $this->runInTenantContext($this->service->tenant_id, fn () => $syncService->suspend($this->service));
             Log::info("PPPoE Suspend Success", ['username' => $this->service->username, 'result' => $result]);
         } catch (Exception $e) {
             Log::error("PPPoE Suspend Job Failed", [

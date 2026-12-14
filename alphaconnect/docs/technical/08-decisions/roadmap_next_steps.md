@@ -10,6 +10,20 @@
 - Treat FreeRADIUS `radacct` as accounting/history data and RouterOS Native API as the source for immediate live session state and disconnects. `acctuniqueid` and RouterOS `.id` are different identifiers and must not be substituted for each other.
 - Keep all subscriber, site, router, and RADIUS identity lookups tenant-scoped. Do not infer online state solely from an active billing or access-record status.
 
+## Subdomain Tenant Resolution (`alphaconnect.co.ke`) — Production Readiness (2026-12-11)
+
+**Status:** Core implementation, `domains` migration, existing-tenant backfill, trusted proxies, and queue job `TenantContext` propagation are complete and verified (`TenantResolutionTest`: 10 passed, 40 assertions). Only the hosting/infrastructure and `.env` items below remain before live cutover.
+
+### Completed (Coding Side)
+- **Trusted Proxies ([bootstrap/app.php](../../../bootstrap/app.php)):** Added `$middleware->trustProxies(at: '*')` inside `withMiddleware()` so `X-Forwarded-Host` and `X-Forwarded-Proto` are honored behind Cloudflare / Cloudflare Tunnel.
+- **Queue Jobs Tenant Context ([InteractsWithTenantContext.php](../../../app/Jobs/Concerns/InteractsWithTenantContext.php)):** Added `runInTenantContext()` and applied it across all 8 queued jobs in `app/Jobs/` (`ActivateHotspotAccess`, `ProvisionHotspotVoucher`, `SendSmsJob`, `ProcessSmsDlrJob`, `ProvisionPPPoEJob`, `DeprovisionPPPoEJob`, `ReactivatePPPoEJob`, `SuspendPPPoEJob`) so `TenantContext` is set from `tenant_id` and always cleared in `finally`.
+
+### Remaining (Hosting / Proxmox & CloudPanel / `.env`)
+- **Wildcard DNS (`*.alphaconnect.co.ke`):** Add wildcard `A`/`CNAME` records pointing `*.alphaconnect.co.ke` to the production server or Cloudflare Tunnel per [wildcard-subdomain-deployment-guide.md](../06-operations/wildcard-subdomain-deployment-guide.md).
+- **Wildcard TLS (DNS-01):** Issue a wildcard certificate for `*.alphaconnect.co.ke` using DNS-01 validation (Let's Encrypt + Certbot or CloudPanel), as HTTP-01 cannot validate wildcard domains.
+- **Redis Cache (`CACHE_STORE=redis`):** Switch `.env` from `file` to `redis` so `TenantResolver`'s 5-minute domain cache is shared across PHP-FPM workers and queue processes.
+- **Session Cookie Isolation (`SESSION_DOMAIN`):** Confirm `SESSION_DOMAIN` remains unset/`null` in production `.env` so session cookies are scoped to each tenant's subdomain rather than shared across `.alphaconnect.co.ke`.
+
 ## ELARA AI Monthly Quota and Message Retention (2026-11-16)
 
 **Status:** Implemented; application and test databases verified with the required migration applied.
@@ -723,3 +737,160 @@ Canonical audit: [ELARA AI & Tenant Platform Financial Integrity Audit](elara_fi
 **Implementation order:** split invoice USD/KES models → complete callback and missed-STK settlement idempotency → add request-level provider-cost ledger → report AI margin/free-cost leakage → add AR/dunning/refunds → add MRR/ARR/LTV/CAC/churn/unit economics → add setting/threshold auditing.
 
 **Acceptance gate:** before paid scale, invoice totals must equal line items, one pending invoice cannot be paid twice, every ELARA provider-backed request must reconcile to cost/tier/reservation, billed revenue must reconcile to collected cash and provider cost, and super-admin reporting must expose negative-margin tenants.
+
+---
+
+## ELARA Tool-Calling Capability Inventory (2026-12-13)
+
+**Status:** Inventory complete; tool calling is not implemented. This section records which existing AlphaConnect operations can become ELARA "tools" (Gemini function calls), which need a service extraction first, which do not exist, and which must never be exposed to an agent. It extends gap 9 (live data injection) in the 2026-11-29 ELARA gap analysis.
+
+**Current state:** [GeminiProvider.php](../../../app/Services/AI/GeminiProvider.php) `requestPayload()` sends a single text part; there is no `tools` / `functionDeclarations` request support and no `functionCall` parsing. [AIPromptBuilder.php](../../../app/Services/AI/AIPromptBuilder.php) injects documentation only. [AIChatService.php](../../../app/Services/AI/AIChatService.php) has no tool loop. No `ai_tool_calls` table, confirmation endpoint, or action audit exists.
+
+**Status key:**
+- **Ready** — a service/repository method exists and can be invoked with the actor's tenant injected.
+- **Wrap** — the operation exists but is implemented in a controller/closure, lacks tenant filtering, or returns Inertia; extract a service or thin wrapper first.
+- **Missing** — no service or query exists.
+- **Blocked** — demo, operator-only, platform-finance, self-modifying, or otherwise unsafe to expose.
+
+### A. Ready tool calls (service-ready)
+
+These are safe to register once the function-calling layer exists. Risk tier governs confirmation: R0 read, R2 reversible write, R3 money/external side effect, R4 destructive/infra.
+
+| Category | Tool | Backing implementation | Tier |
+|---|---|---|---|
+| Insights | `revenue_report` | `RevenueAnalyticsService::getCommercialKpis/getPaymentsTrend/getRevenueMix/getPaymentMethods` | R0 |
+| Insights | `top_performers` | `RevenueAnalyticsService::getTopPackages/getTopCustomers` | R0 |
+| Insights | `network_telemetry` | `NetworkTelemetryService` (`getOnlineNow`, `getBandwidthDistribution`, `getUsageByPlan`, `getTopTalkers`, `getTrafficHeatmap`, `getActiveSessionsTrend`, `getDataUsageTrend`) | R0 |
+| Insights | `router_performance` | `RouterPerformanceService::getPerformanceTable` | R0 |
+| Insights | `router_health` | `RouterHealthService::evaluateHealth` | R0 |
+| Insights | `customer_analytics` | `CustomerChurnService`, `CustomerGrowthService`, `CustomerRetentionService`, `CustomerActivityService` | R0 |
+| Insights | `insights_targets` | `InsightsTargetService::getTargets` | R0 |
+| Subscribers | `create_subscriber` | `CustomerService::createCustomer` (creates invoice and may send SMS) | R3 |
+| Subscribers | `update_subscriber` | `CustomerService::updateCustomer` | R2 |
+| Subscribers | `set_subscriber_status` | `CustomerService::updateStatus` | R2 |
+| Subscribers | `delete_subscriber` | `CustomerService::deleteCustomer` | R4 |
+| Subscribers | `send_subscriber_sms` | `SmsSendService::sendSingle` | R3 |
+| PPPoE | `list_pppoe_services` | `PPPoESubscriberRepository::getAll` | R0 |
+| PPPoE | `find_pppoe_service` | `PPPoESubscriberRepository::getByUsername` | R0 |
+| PPPoE | `list_pppoe_sessions` | `PPPoESessionRepository::getActiveSessions(..., tenantId)` | R0 |
+| PPPoE | `pppoe_usage` | `PPPoESessionRepository::getSubscriberUsage` after an authorized tenant lookup | R0 |
+| PPPoE | `suspend_pppoe` | `PPPoESubscriberRepository::suspend` | R3 |
+| PPPoE | `reactivate_pppoe` | `PPPoESubscriberRepository::reactivate` | R3 |
+| PPPoE | `terminate_pppoe` | `PPPoESubscriberRepository::terminate` | R4 |
+| Hotspot | `list_hotspot_sessions` | `HotspotSessionService::list` | R0 |
+| Hotspot | `terminate_hotspot_session` | `HotspotSessionService::disconnect` | R4 |
+| Hotspot | `extend_voucher` | `HotspotVoucherService::extend` | R3 |
+| Hotspot | `delete_voucher` | `HotspotVoucherService::remove` | R4 |
+| Hotspot | `redeem_voucher` | `VoucherRedemptionService::redeem` | R2 |
+| Hotspot | `notify_expired_access` | `HotspotExpirySmsService::notify` (single access) | R3 |
+| SMS | `sms_balance` | `SmsWalletService::getBalance` | R0 |
+| SMS | `sms_quote` | `SmsPricingService::calculateSmsCost/calculateSegments` | R0 |
+| SMS | `send_sms` | `SmsSendService::sendSingle` | R3 |
+| SMS | `send_bulk_sms` | `SmsSendService::sendBulk` (synchronous loop; cap required) | R3 |
+| AI billing | `ai_billing_status` | `AiMeteredBillingService::getBillingStatus` | R0 |
+| Network | `generate_router_script` | `RouterProvisioningService::generateScript/getCliCommands` | R4 |
+| Network | `provision_router` | `RouterProvisioningService::generateToken` | R4 |
+| Settings | `save_insights_targets` | `InsightsTargetService::saveTargets` | R2 |
+
+### B. Operations requiring a wrapper or service extraction
+
+| Category | Candidate tool | Existing code | What is missing before tool use | Tier |
+|---|---|---|---|---|
+| Search | `global_search` | `GlobalSearchController::__invoke` | Controller-only query logic; extract a read service that accepts a tenant ID. | R0 |
+| Subscribers | `list_subscribers` | `CustomerRepository::getAllPaginated` | Repository has no tenant parameter and relies on `BelongsToTenant`, which does not apply on dashboard/API routes because `TenantContext` is only set by `tenant.resolve`. | R0 |
+| Subscribers | `subscriber_counts` | `CustomerRepository::getCountsByStatus` | Same tenant-parameter gap. | R0 |
+| Subscribers | `subscriber_profile` | `CustomerRepository::findWithFullProfile` | No tenant check; tool must verify `customer.tenant_id`. | R0 |
+| Subscribers | `add_subscriber_note` | `CustomerController::storeNote` | Inline `CustomerNote` creation; extract to a subscriber service. | R1 |
+| Subscribers | `extend_subscriber_validity` | `CustomerController::extendValidity` | Subscription math is inline; extract and make tenant-aware. | R3 |
+| Subscribers | `change_subscriber_package` | `CustomerController::changePackage` | Inline; `exists:plans,id` is unscoped; RADIUS sync is best-effort. Extract and tenant-scope the plan lookup. | R3 |
+| Subscribers | `compensate_subscribers` | `CustomerController::compensate` | Inline bulk mutation with no per-run cap; extract with audience preview and limits. | R3 |
+| PPPoE | `find_pppoe_service_by_id` | `PPPoESubscriberRepository::getById` | No tenant parameter; prefer `getByUsername` or add a tenant-checked lookup. | R0 |
+| PPPoE | `pppoe_session_metrics` | `PPPoESessionRepository::getSessionMetrics` | Global RADIUS query with no tenant filter; add a tenant-aware variant or do not expose. | R0 |
+| PPPoE | `search_pppoe_sessions` | `PPPoESessionRepository::searchSessions` | Global RADIUS query; add tenant filtering. | R0 |
+| PPPoE | `terminated_sessions` | `PPPoESessionRepository::getTerminatedSessions` | Global RADIUS query; add tenant filtering. | R0 |
+| PPPoE | `terminate_pppoe_session` | `ActiveSessionsController::terminatePPPoE` | Orchestration lives in the controller (radius lookup, identity resolution, RouterOS disconnect); extract to a service. | R4 |
+| Hotspot | `list_vouchers` | `VoucherController::index` | Query logic is in the controller; extract a voucher query service. | R0 |
+| Hotspot | `voucher_counts` | `VoucherController::index` | Same. | R0 |
+| Hotspot | `generate_voucher` | `VoucherController::generate` | Single-voucher creation, code collision loop, SMS dispatch, and provisioning are inline. Extract `VoucherGenerationService::generateMany` for batch use. | R3 |
+| SMS | `sms_history` | `SmsApiController::history` | Query logic is in the controller; tenant fallback uses `Tenant::value('id')`. Extract a tenant-scoped history service. | R0 |
+| SMS | `send_sms_campaign` | `SmsSendService::sendBulk` | No campaign record, status, queueing, or per-run cap; the loop sends synchronously. | R3 |
+| Support | `list_tickets` / `ticket_counts` | `SupportTicketController::index` | Controller-only aggregation; tenant fallback uses `Tenant::first()`. Extract a support query service. | R0 |
+| Support | `create_ticket` | `SupportTicketController::store` | Inline creation plus notification dispatch; extract. | R2 |
+| Support | `assign_ticket` | `SupportTicketController::assign` | Inline assignment plus notification; extract. | R2 |
+| Support | `reply_ticket` | `SupportTicketController::reply` | Inline reply creation; extract. | R2 |
+| Support | `update_ticket_status` | `SupportTicketController::updateStatus` | Inline mutation; extract. | R2 |
+| Support | `delete_ticket` | `SupportTicketController::destroy` | Inline deletion with tenant check; extract. | R4 |
+| Network | `list_routers` | `RouterController::index` | Controller query; `Router` has `BelongsToTenant` but no active `TenantContext` on dashboard/API. | R0 |
+| Network | `router_detail` | `RouterController::show` | Inline live RouterOS calls (`getSystemResource`, interfaces, sessions) that can throw; wrap with timeout/failure results. | R0 |
+| Network | `router_events` | `Router->events()` in `RouterController::show` | Simple relationship read; wrapper only. | R0 |
+| Network | `list_equipment` / `create_equipment` / `update_equipment` / `delete_equipment` | `EquipmentController` | `EquipmentInventory` does not use `BelongsToTenant`; every query must filter `tenant_id` explicitly. | R0/R2/R4 |
+| Network | `list_hotspot_sites` / `create_hotspot_site` / `update_hotspot_site` / `delete_hotspot_site` | `HotspotSiteController` | Controller validation and Inertia responses; extract services. | R0/R3/R4 |
+| Network | `update_hotspot_theme` / `sync_theme_packages` / `apply_theme` | `HotspotThemeController`, `HotspotPreviewController::applyThemeToSite` | Controller/file operations; extract and gate to owner/admin. | R3 |
+| Billing | `billing_dashboard` | `BillingController::buildDashboardPayload` | Protected method; extract a dashboard summary service. | R0 |
+| Billing | `list_invoices` / `invoice_detail` | `InvoiceController`, `Invoice` model | Controller/Inertia; add tenant-scoped read service. | R0 |
+| Billing | `list_expenses` | `ExpenseController::index` | Controller query; extract. | R0 |
+| Billing | `platform_invoice_status` | `PlatformInvoice`, `PlatformBillingController` | Read-only status can be exposed; `PlatformInvoice` has no `BelongsToTenant` trait, so filter explicitly. | R0 |
+| Sales | `list_leads` / `create_lead` / `update_lead` | `LeadController` | Inline CRUD; extract. | R0/R2 |
+| Sales | `convert_lead` | `LeadController::convert` | Creates `Customer` directly, bypassing `CustomerService` (no invoice, no SMS notification); use the service before exposing. | R3 |
+| Sales | `delete_lead` | `LeadController::destroy` | Inline; extract. | R4 |
+| Packages | `list_packages` / `create_package` / `update_package` / `duplicate_package` / `toggle_package_visibility` / `delete_package` | `PackageController` | Controller CRUD with Inertia responses; `Plan` has `BelongsToTenant` but no active `TenantContext`. Extract. | R0/R2/R3/R4 |
+| Settings | `list_technicians` / `create_technician` / `update_technician` / `toggle_technician` / `delete_technician` | `TechnicianController` | Tenant fallback uses `Tenant::first()`; must require a resolved tenant. | R0/R2/R4 |
+| Onboarding | `retry_onboarding` | `TenantOnboardingController::retry` | Controller-owned retry flow with throttling; expose only to owner. | R3 |
+| Docs | `sync_docs` | `DocScraperController::sync` | Mutates ELARA's own knowledge base; owner/admin only, confirm. | R2 |
+
+### C. Missing services or data structures
+
+1. **Hotspot expiry audience query — Missing.** No query returns "users whose hotspot expires in N days". `HotspotExpirySmsService::notify()` only handles one already-expired `HotspotAccess` and is called from `AccessExpiryService`. Add `HotspotAudienceService::expiring(windowDays, siteId)` returning deduplicated phone/customer rows plus counts.
+2. **Batch voucher generation — Missing.** `VoucherController::generate()` creates exactly one voucher. Add `VoucherGenerationService::generateMany(tenant, plan, quantity, options)` with a per-run cap, unique-code retry, and provisioning dispatch.
+3. **SMS campaign entity — Missing.** `SmsSendService::sendBulk()` is a synchronous loop with no campaign record, progress, or cancellation. Add a campaign/job model if agents are expected to run bulk outreach.
+4. **Action/audit table — Missing.** No `ai_tool_calls` (or equivalent) table for tool name, args, preview, result, status, actor, tenant, idempotency key, and confirmation timestamps.
+5. **Confirmation workflow — Missing.** No stored proposal, nonce, expiry, or `POST /api/ai/actions/{id}/confirm` endpoint.
+6. **Scheduled/proactive agents — Missing.** No `agent_tasks` model, approval inbox, or safe-mode policy for running without a chat turn.
+7. **Function-calling provider support — Missing.** `GeminiProvider` has no tool declarations, `functionCall` parsing, multi-turn `contents` (user/model/functionResponse), or tool-aware token accounting.
+8. **Conversation history injection — Missing.** Covered by gap 7; required for follow-ups like "make it 20 instead".
+9. **Usage accumulation across planner turns — Missing.** `AIController` reserves once and finalizes once with a single provider result; a tool loop makes multiple provider calls and would be under-billed without an accumulator.
+10. **Per-tool caps and rate limits — Missing.** No config for max quantities, max recipients, daily spend, or tool-call count per conversation.
+
+### D. Blocked operations (do not expose)
+
+| Operation | Location | Reason |
+|---|---|---|
+| `pay_invoice` / demo payment | `InvoiceController::payDemo`, `PaymentSettlementController::payDemo` | Simulated payment flow; financial state must not be driven by an LLM, even with confirmation. |
+| SMS wallet top-up | `SmsApiController::topup` | Initiates a real M-Pesa STK push; use the existing UI flow only. |
+| Award SMS units | `SmsApiController::awardUnits` | Platform-operator-only (`EnsurePlatformOperator`). |
+| Platform invoice payment / AI quote | `PlatformBillingController::pay`, `aiQuote` | SaaS-level money movement and invoice state. |
+| Router simulation | `RouterController::simulate` | Writes fake heartbeat/disconnect data; not a real operational action. |
+| Update ELARA tenant settings | `AIController::updateTenantSettings` | Lets the agent change its own budget, credits, or metering state. Owner/admin UI only. |
+| Any super-admin/operator route | `EnsurePlatformOperator` group | Not tenant-scoped. |
+
+### E. Required foundation and guardrails
+
+1. **Actor context, not model args.** Resolve `user_id`, `tenant_id`, role, license state, locale, and `now()` server-side. Never accept a tenant ID from tool arguments.
+2. **Explicit tenant filters.** `TenantContext` is only set inside the `tenant.resolve` subdomain group ([routes/web.php](../../../routes/web.php)); it is not set on `/dashboard` or `/api`. `BelongsToTenant` global scopes will not protect tool queries there.
+3. **Remove unsafe controller fallbacks before reuse.** `VoucherController::tenantId()` falls back to `Tenant::query()->value('id')`, `SmsApiController::getTenantId()` to `Tenant::value('id')`, and `SupportTicketController` / `TechnicianController` to `Tenant::first()`. Tools must fail instead of selecting the first tenant.
+4. **Fix `ExpenseController::store`.** It currently writes `tenant_id = 1`; do not expose expense writes until it uses the resolved tenant.
+5. **Risk-tiered confirmation.** R0 auto; R1/R2 per tenant policy; R3 always preview + confirm with cost/impact; R4 confirm plus typed phrase or second approver, off by default.
+6. **Idempotency.** Store validated arguments server-side; confirm consumes a single-use action ID, never re-submitted model arguments.
+7. **Queue R3 side effects.** Create SMS requests and dispatch `SendSmsJob`; return "queued", never "sent". Cap recipients and vouchers per run.
+8. **Audit everything.** Persist proposal, confirmation, execution result, actor, tenant, and idempotency key in `ai_tool_calls`; attach tool results to `ai_messages.metadata`.
+9. **Tool-loop billing.** Accumulate prompt/completion tokens across planner and tool turns and finalize the reservation once.
+10. **Provider support check.** Confirm function calling works on `gemini-2.5-flash-lite` and the fallback model before enabling the loop; keep the current text-only path for documentation Q&A.
+
+### F. Recommended implementation order
+
+1. **Foundation:** tool contract/registry/runner, actor context, `ai_tool_calls` migration, provider function calling, usage accumulator, non-streaming agent endpoint.
+2. **R0 read tools:** the ready read set in section A plus `global_search`, subscriber lists, ticket lists, invoice lists, router detail, SMS history, session metrics (after tenant filters).
+3. **Service extraction:** subscribers, tickets, vouchers, PPPoE session termination, themes, packages, technicians.
+4. **R2 writes:** notes, ticket create/assign/reply/status, lead updates, insights targets.
+5. **R3 money writes:** subscriber SMS, SMS campaigns, voucher generation, package changes, validity extension/compensation, with previews, caps, and queueing.
+6. **R4 and proactive:** router provisioning, deletions, session termination, scheduled agents with an approval inbox.
+
+### G. Acceptance tests
+
+- Every R0 tool rejects cross-tenant IDs and returns 404/403 without leaking counts or names.
+- A tool cannot be invoked without a resolved tenant; no `Tenant::first()` path is reachable.
+- R3 tools produce a preview and write nothing before confirmation.
+- Duplicate confirmation executes once; expired or foreign action IDs are rejected.
+- Role matrix enforced: R0/R1 any active member, R2 owner/admin, R3 owner/admin, R4 owner only.
+- Expired license and empty SMS wallet block execution at confirm time.
+- Tool results are audited and billing reconciles total provider tokens across the loop.

@@ -2,6 +2,7 @@
 
 namespace App\Jobs\PPPoE;
 
+use App\Jobs\Concerns\InteractsWithTenantContext;
 use App\Models\PPPoEService;
 use App\Services\PPPoE\PPPoESyncService;
 use Illuminate\Bus\Queueable;
@@ -14,7 +15,7 @@ use Exception;
 
 class ReactivatePPPoEJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, InteractsWithTenantContext, Queueable, SerializesModels;
 
     public $tries = 3;
     public $backoff = [10, 60, 300];
@@ -26,7 +27,7 @@ class ReactivatePPPoEJob implements ShouldQueue
         Log::info("Reactivating PPPoE service: {$this->service->username}");
 
         try {
-            $result = $syncService->reactivate($this->service);
+            $result = $this->runInTenantContext($this->service->tenant_id, fn () => $syncService->reactivate($this->service));
             Log::info("PPPoE Reactivate Success", ['username' => $this->service->username, 'result' => $result]);
         } catch (Exception $e) {
             Log::error("PPPoE Reactivate Job Failed", [

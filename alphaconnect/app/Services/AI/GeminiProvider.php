@@ -14,139 +14,192 @@ class GeminiProvider
 
     public function generateWithUsage(string $prompt): array
     {
-        $apiKey = config('services.gemini.api_key');
-        $models = $this->models();
-        $preferredModel = $models[0] ?? 'gemini-2.5-flash-lite';
+        $result = $this->generateContents([[
+            'role' => 'user',
+            'parts' => [['text' => $prompt]],
+        ]], [
+            'generationConfig' => [
+                'temperature' => 0.2,
+                'maxOutputTokens' => (int) config('services.gemini.max_output_tokens', 350),
+            ],
+            'timeout' => 25,
+            'require_text' => true,
+        ]);
 
-        if (blank($apiKey)) {
-            $fallback = 'I’m running in local fallback mode. ALPHACONNECT is an ISP billing and hotspot management app with PPPoE, RouterOS, billing, payments, and support workflows. Ask me about a specific dashboard area or feature and I’ll narrow it down.';
-
-            return [
-                'text' => $fallback,
-                'prompt_tokens' => null,
-                'completion_tokens' => null,
-                'total_tokens' => null,
-                'model' => 'local-fallback',
-                'completed' => false,
-                'usage_available' => false,
-                'finish_reason' => null,
-                'error' => 'provider_unconfigured',
-            ];
+        if (($result['error'] ?? null) === 'provider_unconfigured') {
+            $result['text'] = 'I’m running in local fallback mode. ALPHACONNECT is an ISP billing and hotspot management app with PPPoE, RouterOS, billing, payments, and support workflows. Ask me about a specific dashboard area or feature and I’ll narrow it down.';
+        } elseif (! ($result['completed'] ?? false) && trim((string) ($result['text'] ?? '')) === '') {
+            $result['text'] = 'The AI service is temporarily unavailable. Please try again in a moment.';
         }
-
-        $options = $this->resolveHttpOptions();
-
-        foreach ($models as $model) {
-            try {
-                $response = Http::withOptions($options)
-                    ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->timeout(25)
-                    ->post(
-                        'https://generativelanguage.googleapis.com/v1beta/models/'.$model.':generateContent',
-                        $this->requestPayload($prompt)
-                    );
-
-                if ($response->successful()) {
-                    $data = $response->json();
-                    $parts = data_get($data, 'candidates.0.content.parts', []);
-                    $text = collect($parts)->pluck('text')->filter()->implode("\n");
-                    $finishReason = data_get($data, 'candidates.0.finishReason');
-                    $promptTokens = data_get($data, 'usageMetadata.promptTokenCount');
-                    $completionTokens = data_get($data, 'usageMetadata.candidatesTokenCount');
-                    $totalTokens = data_get($data, 'usageMetadata.totalTokenCount');
-                    $usageAvailable = is_numeric($promptTokens)
-                        && is_numeric($completionTokens)
-                        && is_numeric($totalTokens);
-
-                    if (trim($text) !== '') {
-                        return $this->generationResult(
-                            trim($text),
-                            $model,
-                            $usageAvailable ? (int) $promptTokens : null,
-                            $usageAvailable ? (int) $completionTokens : null,
-                            $usageAvailable ? (int) $totalTokens : null,
-                            $finishReason,
-                            $usageAvailable && $finishReason === 'STOP',
-                            $usageAvailable ? null : 'usage_unavailable'
-                        );
-                    }
-                } else {
-                    Log::warning('Gemini API call returned non-200 status', [
-                        'model' => $model,
-                        'status' => $response->status(),
-                        'response' => $response->body(),
-                    ]);
-                }
-            } catch (\Throwable $e) {
-                Log::warning('Gemini API request failed', [
-                    'model' => $model,
-                    'error' => $e->getMessage(),
-                ]);
-
-                continue;
-            }
-        }
-
-        $fallbackMsg = 'The AI service is temporarily unavailable. Please try again in a moment.';
 
         return [
-            'text' => $fallbackMsg,
-            'prompt_tokens' => null,
-            'completion_tokens' => null,
-            'total_tokens' => null,
-            'model' => 'unavailable',
-            'completed' => false,
-            'usage_available' => false,
-            'finish_reason' => null,
-            'error' => 'provider_unavailable',
+            'text' => $result['text'],
+            'prompt_tokens' => $result['prompt_tokens'],
+            'completion_tokens' => $result['completion_tokens'],
+            'total_tokens' => $result['total_tokens'],
+            'model' => $result['model'],
+            'completed' => $result['completed'],
+            'usage_available' => $result['usage_available'],
+            'finish_reason' => $result['finish_reason'],
+            'error' => $result['error'],
         ];
     }
 
     public function stream(string $prompt, callable $onChunk, ?callable $onModel = null): array
     {
-        $apiKey = config('services.gemini.api_key');
+        $result = $this->streamContents([[
+            'role' => 'user',
+            'parts' => [['text' => $prompt]],
+        ]], $onChunk, $onModel, [
+            'generationConfig' => [
+                'temperature' => 0.2,
+                'maxOutputTokens' => (int) config('services.gemini.max_output_tokens', 350),
+            ],
+            'timeout' => 60,
+        ]);
 
+        return [
+            'text' => $result['text'],
+            'prompt_tokens' => $result['prompt_tokens'],
+            'completion_tokens' => $result['completion_tokens'],
+            'total_tokens' => $result['total_tokens'],
+            'model' => $result['model'],
+            'completed' => $result['completed'],
+            'usage_available' => $result['usage_available'],
+            'finish_reason' => $result['finish_reason'],
+            'error' => $result['error'],
+        ];
+    }
+
+    public function generateContents(array $contents, array $options = []): array
+    {
+        $apiKey = config('services.gemini.api_key');
         if (blank($apiKey)) {
-            $result = [
-                'text' => '',
-                'prompt_tokens' => null,
-                'completion_tokens' => null,
-                'total_tokens' => null,
-                'model' => 'local-fallback',
-                'completed' => false,
-                'usage_available' => false,
-                'finish_reason' => null,
-                'error' => 'provider_unconfigured',
-            ];
+            return $this->emptyNormalizedResult('local-fallback', 'provider_unconfigured');
+        }
+
+        $models = ! empty($options['pinnedModel']) ? [(string) $options['pinnedModel']] : $this->models();
+        $httpOptions = $this->resolveHttpOptions();
+        $timeout = (int) ($options['timeout'] ?? config('services.gemini.agent_timeout_seconds', 20));
+        $payload = $this->buildContentsPayload($contents, $options);
+        $requireText = (bool) ($options['require_text'] ?? false);
+        $lastError = 'provider_unavailable';
+
+        foreach ($models as $model) {
+            try {
+                $response = Http::withOptions($httpOptions)
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->timeout($timeout)
+                    ->post(
+                        'https://generativelanguage.googleapis.com/v1beta/models/'.$model.':generateContent',
+                        $payload
+                    );
+
+                if ($response->successful()) {
+                    $normalized = $this->normalizeGenerateResponse((array) $response->json(), $model);
+                    if ($requireText && trim($normalized['text']) === '' && $normalized['function_calls'] === []) {
+                        $lastError = $normalized['error'] ?? 'generation_incomplete';
+                        continue;
+                    }
+
+                    return $normalized;
+                }
+
+                $status = $response->status();
+                $body = $response->body();
+                Log::warning('Gemini API call returned non-200 status', [
+                    'model' => $model,
+                    'status' => $status,
+                    'body_hash' => hash('sha256', $body),
+                ]);
+
+                if ($status === 400) {
+                    $errorCode = stripos($body, 'thought') !== false && stripos($body, 'signature') !== false
+                        ? 'missing_thought_signature'
+                        : 'invalid_request';
+
+                    return $this->emptyNormalizedResult($model, $errorCode, $this->providerErrorMessage($response));
+                }
+
+                if ($status === 429) {
+                    $lastError = 'provider_rate_limited';
+                    if (! empty($options['pinnedModel'])) {
+                        return $this->emptyNormalizedResult($model, $lastError);
+                    }
+                    continue;
+                }
+
+                $lastError = 'provider_unavailable';
+            } catch (\Throwable $e) {
+                Log::warning('Gemini API request failed', [
+                    'model' => $model,
+                    'error' => $e->getMessage(),
+                ]);
+                $lastError = 'transport_failed';
+                if (! empty($options['pinnedModel'])) {
+                    return $this->emptyNormalizedResult($model, $lastError);
+                }
+            }
+        }
+
+        return $this->emptyNormalizedResult('unavailable', $lastError);
+    }
+
+    public function streamContents(array $contents, callable $onChunk, ?callable $onModel = null, array $options = []): array
+    {
+        $apiKey = config('services.gemini.api_key');
+        if (blank($apiKey)) {
+            $result = $this->emptyNormalizedResult('local-fallback', 'provider_unconfigured');
             $onModel?->__invoke('local-fallback');
 
             return $result;
         }
 
-        $models = $this->models();
-        $options = array_merge($this->resolveHttpOptions(), ['stream' => true]);
+        $models = ! empty($options['pinnedModel']) ? [(string) $options['pinnedModel']] : $this->models();
+        $httpOptions = array_merge($this->resolveHttpOptions(), ['stream' => true]);
+        $timeout = (int) ($options['timeout'] ?? 60);
+        $payload = $this->buildContentsPayload($contents, $options);
+        $lastError = 'provider_unavailable';
 
         foreach ($models as $model) {
             $modelAnswer = '';
 
             try {
-                $response = Http::withOptions($options)
+                $response = Http::withOptions($httpOptions)
                     ->withHeaders([
                         'x-goog-api-key' => $apiKey,
                         'Accept' => 'text/event-stream',
                     ])
-                    ->timeout(60)
+                    ->timeout($timeout)
                     ->post(
                         'https://generativelanguage.googleapis.com/v1beta/models/'.$model.':streamGenerateContent?alt=sse',
-                        $this->requestPayload($prompt)
+                        $payload
                     );
 
                 if (! $response->successful()) {
+                    $status = $response->status();
+                    $body = $response->body();
                     Log::warning('Gemini streaming request returned non-200 status', [
                         'model' => $model,
-                        'status' => $response->status(),
+                        'status' => $status,
+                        'body_hash' => hash('sha256', $body),
                     ]);
 
+                    if ($status === 400) {
+                        $errorCode = stripos($body, 'thought') !== false && stripos($body, 'signature') !== false
+                            ? 'missing_thought_signature'
+                            : 'invalid_request';
+                        $onModel?->__invoke($model);
+
+                        return $this->emptyNormalizedResult($model, $errorCode, $this->providerErrorMessage($response));
+                    }
+
+                    $lastError = $status === 429 ? 'provider_rate_limited' : 'provider_unavailable';
+                    if (! empty($options['pinnedModel'])) {
+                        $onModel?->__invoke($model);
+
+                        return $this->emptyNormalizedResult($model, $lastError);
+                    }
                     continue;
                 }
 
@@ -168,35 +221,17 @@ class GeminiProvider
                 ]);
 
                 if ($modelAnswer !== '') {
-                    $result = [
-                        'text' => $modelAnswer,
-                        'prompt_tokens' => null,
-                        'completion_tokens' => null,
-                        'total_tokens' => null,
-                        'model' => $model,
-                        'completed' => false,
-                        'usage_available' => false,
-                        'finish_reason' => null,
-                        'error' => 'stream_transport_failed',
-                    ];
+                    $result = $this->emptyNormalizedResult($model, 'stream_transport_failed');
+                    $result['text'] = $modelAnswer;
                     $onModel?->__invoke($model);
 
                     return $result;
                 }
+                $lastError = 'transport_failed';
             }
         }
 
-        $result = [
-            'text' => '',
-            'prompt_tokens' => null,
-            'completion_tokens' => null,
-            'total_tokens' => null,
-            'model' => 'unavailable',
-            'completed' => false,
-            'usage_available' => false,
-            'finish_reason' => null,
-            'error' => 'provider_unavailable',
-        ];
+        $result = $this->emptyNormalizedResult('unavailable', $lastError);
         $onModel?->__invoke('unavailable');
 
         return $result;
@@ -207,17 +242,7 @@ class GeminiProvider
         $stream = $response->toPsrResponse()->getBody();
         $buffer = '';
         $answer = '';
-        $result = [
-            'text' => '',
-            'prompt_tokens' => null,
-            'completion_tokens' => null,
-            'total_tokens' => null,
-            'model' => null,
-            'completed' => false,
-            'usage_available' => false,
-            'finish_reason' => null,
-            'error' => null,
-        ];
+        $result = $this->emptyNormalizedResult(null, null);
 
         while (! $stream->eof()) {
             $buffer .= $stream->read(2048);
@@ -261,15 +286,25 @@ class GeminiProvider
         $promptTokens = data_get($payload, 'usageMetadata.promptTokenCount');
         $completionTokens = data_get($payload, 'usageMetadata.candidatesTokenCount');
         $totalTokens = data_get($payload, 'usageMetadata.totalTokenCount');
+        $thoughtTokens = data_get($payload, 'usageMetadata.thoughtsTokenCount');
+        $toolUsePromptTokens = data_get($payload, 'usageMetadata.toolUsePromptTokenCount');
 
         if ($finishReason !== null) {
             $result['finish_reason'] = $finishReason;
         }
         if (is_numeric($promptTokens) && is_numeric($completionTokens) && is_numeric($totalTokens)) {
-            $result['prompt_tokens'] = (int) $promptTokens;
-            $result['completion_tokens'] = (int) $completionTokens;
+            $toolPrompt = is_numeric($toolUsePromptTokens) ? (int) $toolUsePromptTokens : 0;
+            $thoughts = is_numeric($thoughtTokens) ? (int) $thoughtTokens : 0;
+            $result['prompt_tokens'] = (int) $promptTokens + $toolPrompt;
+            $result['completion_tokens'] = (int) $completionTokens + $thoughts;
+            $result['candidate_tokens'] = (int) $completionTokens;
+            $result['thought_tokens'] = $thoughts;
+            $result['tool_use_prompt_tokens'] = $toolPrompt;
             $result['total_tokens'] = (int) $totalTokens;
             $result['usage_available'] = true;
+        }
+        if (isset($payload['responseId'])) {
+            $result['response_id'] = (string) $payload['responseId'];
         }
 
         if ($text !== '') {
@@ -277,6 +312,145 @@ class GeminiProvider
         }
 
         return $text;
+    }
+
+    protected function buildContentsPayload(array $contents, array $options = []): array
+    {
+        $payload = [
+            'contents' => $contents,
+            'generationConfig' => array_merge([
+                'temperature' => 0.2,
+                'maxOutputTokens' => (int) config('ai.tools.max_output_tokens', 600),
+            ], $options['generationConfig'] ?? []),
+        ];
+
+        if (! empty($options['systemInstruction'])) {
+            $payload['systemInstruction'] = [
+                'parts' => [['text' => (string) $options['systemInstruction']]],
+            ];
+        }
+
+        if (! empty($options['tools']) && is_array($options['tools'])) {
+            $payload['tools'] = [
+                ['functionDeclarations' => array_values($options['tools'])],
+            ];
+        }
+
+        if (! empty($options['toolConfig']) && is_array($options['toolConfig'])) {
+            $payload['toolConfig'] = [
+                'functionCallingConfig' => $options['toolConfig'],
+            ];
+        }
+
+        return $payload;
+    }
+
+    protected function normalizeGenerateResponse(array $data, string $model): array
+    {
+        $content = data_get($data, 'candidates.0.content', []);
+        $parts = is_array($content['parts'] ?? null) ? $content['parts'] : [];
+        foreach ($parts as $index => $part) {
+            if (is_array($part)
+                && is_array($part['functionCall'] ?? null)
+                && ($part['functionCall']['args'] ?? null) === []) {
+                $parts[$index]['functionCall']['args'] = new \stdClass();
+            }
+        }
+        if ($parts !== []) {
+            $content['parts'] = $parts;
+        }
+        $text = trim(collect($parts)->filter(fn ($p) => is_array($p) && isset($p['text']) && empty($p['thought']))->pluck('text')->implode("\n"));
+        if ($text === '') {
+            $text = trim(collect($parts)->filter(fn ($p) => is_array($p) && isset($p['text']))->pluck('text')->implode("\n"));
+        }
+
+        $functionCalls = [];
+        foreach ($parts as $part) {
+            if (is_array($part) && isset($part['functionCall']) && is_array($part['functionCall'])) {
+                $fc = $part['functionCall'];
+                $functionCalls[] = [
+                    'name' => (string) ($fc['name'] ?? ''),
+                    'args' => is_array($fc['args'] ?? null) ? $fc['args'] : [],
+                    'id' => isset($fc['id']) ? (string) $fc['id'] : null,
+                ];
+            }
+        }
+
+        $finishReason = data_get($data, 'candidates.0.finishReason');
+        $promptTokens = data_get($data, 'usageMetadata.promptTokenCount');
+        $completionTokens = data_get($data, 'usageMetadata.candidatesTokenCount');
+        $totalTokens = data_get($data, 'usageMetadata.totalTokenCount');
+        $thoughtTokens = data_get($data, 'usageMetadata.thoughtsTokenCount');
+        $toolUsePromptTokens = data_get($data, 'usageMetadata.toolUsePromptTokenCount');
+        $usageAvailable = is_numeric($promptTokens) && is_numeric($completionTokens) && is_numeric($totalTokens);
+
+        $toolPrompt = is_numeric($toolUsePromptTokens) ? (int) $toolUsePromptTokens : 0;
+        $thoughts = is_numeric($thoughtTokens) ? (int) $thoughtTokens : 0;
+
+        $error = null;
+        if (in_array($finishReason, ['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'TOO_MANY_TOOL_CALLS'], true)) {
+            $error = 'tool_protocol_error';
+        } elseif ($finishReason === 'MISSING_THOUGHT_SIGNATURE') {
+            $error = 'missing_thought_signature';
+        } elseif (! $usageAvailable) {
+            $error = 'usage_unavailable';
+        } elseif ($finishReason !== 'STOP') {
+            $error = 'generation_incomplete';
+        }
+
+        $completed = $usageAvailable && $finishReason === 'STOP' && $error === null && ($text !== '' || $functionCalls !== []);
+
+        return [
+            'text' => $text,
+            'parts' => $parts,
+            'raw_content' => $content,
+            'function_calls' => $functionCalls,
+            'model' => $model,
+            'finish_reason' => $finishReason,
+            'prompt_tokens' => $usageAvailable ? ((int) $promptTokens + $toolPrompt) : null,
+            'completion_tokens' => $usageAvailable ? ((int) $completionTokens + $thoughts) : null,
+            'candidate_tokens' => $usageAvailable ? (int) $completionTokens : null,
+            'thought_tokens' => $usageAvailable ? $thoughts : null,
+            'tool_use_prompt_tokens' => $usageAvailable ? $toolPrompt : null,
+            'total_tokens' => $usageAvailable ? (int) $totalTokens : null,
+            'usage_available' => $usageAvailable,
+            'response_id' => isset($data['responseId']) ? (string) $data['responseId'] : null,
+            'error' => $error,
+            'completed' => $completed,
+        ];
+    }
+
+    private function providerErrorMessage($response): ?string
+    {
+        $message = data_get($response->json(), 'error.message');
+        if (! is_string($message) || trim($message) === '') {
+            return null;
+        }
+
+        return mb_substr(trim($message), 0, 500);
+    }
+
+    private function emptyNormalizedResult(?string $model, ?string $error, ?string $providerMessage = null): array
+    {
+        return [
+            'text' => '',
+            'parts' => [],
+            'raw_content' => [],
+            'function_calls' => [],
+            'model' => $model,
+            'finish_reason' => null,
+            'prompt_tokens' => null,
+            'completion_tokens' => null,
+            'candidate_tokens' => null,
+            'thought_tokens' => null,
+            'tool_use_prompt_tokens' => null,
+            'total_tokens' => null,
+            'usage_available' => false,
+            'response_id' => null,
+            'provider_message' => $providerMessage,
+            'error' => $error,
+            'completed' => false,
+        ];
     }
 
     protected function requestPayload(string $prompt): array

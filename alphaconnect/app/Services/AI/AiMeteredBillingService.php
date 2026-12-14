@@ -16,7 +16,8 @@ class AiMeteredBillingService
 {
     public function __construct(
         protected ?FxRateService $fxRateService = null
-    ) {}
+    ) {
+    }
 
     public function getBillingStatus(Tenant $tenant, ?string $monthKey = null): array
     {
@@ -39,11 +40,11 @@ class AiMeteredBillingService
         $budgetConsumedPercent = $budgetCpKes > 0 ? round((($totalCostKes + $pendingReservations) / $budgetCpKes) * 100, 1) : 0.0;
 
         $freeTier80Percent = $isFreeTier && ($freeCreditsUsed >= (int) floor($freeCreditsTotal * 0.8));
-        $budget80Percent = ! $isFreeTier && ($totalCostKes >= ($budgetCpKes * 0.8));
-        $budgetExceeded = ! $isFreeTier && (($totalCostKes + $pendingReservations) >= $budgetCpKes);
+        $budget80Percent = !$isFreeTier && ($totalCostKes >= ($budgetCpKes * 0.8));
+        $budgetExceeded = !$isFreeTier && (($totalCostKes + $pendingReservations) >= $budgetCpKes);
 
         $meteredEnabled = (bool) ($tenant->ai_metered_billing_enabled ?? true);
-        $canPrompt = $isFreeTier || ($meteredEnabled && ! $budgetExceeded);
+        $canPrompt = $isFreeTier || ($meteredEnabled && !$budgetExceeded);
 
         return [
             'tier' => $isFreeTier ? 'free' : 'metered',
@@ -107,13 +108,14 @@ class AiMeteredBillingService
         ];
     }
 
-    public function reserve(Tenant $tenant, int $userId): ?AiUsageReservation
+    public function reserve(Tenant $tenant, int $userId, int $providerCalls = 1): ?AiUsageReservation
     {
         $monthKey = Carbon::now()->format('Y-m');
+        $maxCalls = max(1, min($providerCalls, (int) config('ai.tools.max_provider_calls', 4)));
 
-        return DB::transaction(function () use ($tenant, $userId, $monthKey): ?AiUsageReservation {
+        return DB::transaction(function () use ($tenant, $userId, $monthKey, $maxCalls): ?AiUsageReservation {
             $lockedTenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->id);
-            if (! $this->hasActiveLicenseForUsage($lockedTenant)) {
+            if (!$this->hasActiveLicenseForUsage($lockedTenant)) {
                 return null;
             }
 
@@ -122,7 +124,7 @@ class AiMeteredBillingService
                 ->lockForUpdate()
                 ->first();
 
-            if (! $usage) {
+            if (!$usage) {
                 $usage = AiTenantMonthlyUsage::create([
                     'tenant_id' => $tenant->id,
                     'month_key' => $monthKey,
@@ -156,14 +158,14 @@ class AiMeteredBillingService
                 ]);
             }
 
-            if (! (bool) $lockedTenant->ai_metered_billing_enabled) {
+            if (!(bool) $lockedTenant->ai_metered_billing_enabled) {
                 return null;
             }
 
             $budgetKes = (float) ($lockedTenant->ai_monthly_budget_ceiling_kes ?? config('ai.pricing.default_budget_ceiling_kes', 2000));
             $spentKes = (float) $usage->total_cost_kes;
             $reservedKes = (float) (clone $pending)->where('tier', 'metered')->sum('reserved_cost_kes');
-            $requestReservationKes = $this->maximumRequestCostKes((float) $lockedTenant->ai_pricing_multiplier);
+            $requestReservationKes = $this->maximumRequestCostKes((float) $lockedTenant->ai_pricing_multiplier, $maxCalls);
 
             if ($spentKes + $reservedKes + $requestReservationKes > $budgetKes) {
                 return null;
@@ -201,11 +203,11 @@ class AiMeteredBillingService
         return DB::transaction(function () use ($reservation, $promptTokens, $completionTokens, $model): ?array {
             $tenant = Tenant::query()->lockForUpdate()->findOrFail($reservation->tenant_id);
             $lockedReservation = AiUsageReservation::query()->lockForUpdate()->find($reservation->id);
-            if (! $lockedReservation || $lockedReservation->status !== AiUsageReservation::STATUS_PENDING) {
+            if (!$lockedReservation || $lockedReservation->status !== AiUsageReservation::STATUS_PENDING) {
                 return null;
             }
 
-            if (! $this->hasActiveLicenseForUsage($tenant)) {
+            if (!$this->hasActiveLicenseForUsage($tenant)) {
                 $lockedReservation->update(['status' => AiUsageReservation::STATUS_RELEASED]);
                 Log::channel('platform_licensing_ai_billing')->info('Released ELARA AI reservation because tenant license is inactive or expired', [
                     'tenant_id' => $tenant->id,
@@ -235,7 +237,7 @@ class AiMeteredBillingService
                 ];
             }
 
-            if (! (bool) $tenant->ai_metered_billing_enabled) {
+            if (!(bool) $tenant->ai_metered_billing_enabled) {
                 $lockedReservation->update(['status' => AiUsageReservation::STATUS_RELEASED]);
 
                 return [
@@ -266,8 +268,10 @@ class AiMeteredBillingService
                 ->sum('reserved_cost_kes');
             $budgetKes = (float) ($tenant->ai_monthly_budget_ceiling_kes ?? config('ai.pricing.default_budget_ceiling_kes', 2000));
 
-            if ($costDetails['cost_kes'] > (float) $lockedReservation->reserved_cost_kes
-                || (float) $usage->total_cost_kes + $pendingOtherKes + $costDetails['cost_kes'] > $budgetKes) {
+            if (
+                $costDetails['cost_kes'] > (float) $lockedReservation->reserved_cost_kes
+                || (float) $usage->total_cost_kes + $pendingOtherKes + $costDetails['cost_kes'] > $budgetKes
+            ) {
                 $lockedReservation->update(['status' => AiUsageReservation::STATUS_RELEASED]);
 
                 return null;
@@ -311,7 +315,7 @@ class AiMeteredBillingService
             ->lockForUpdate()
             ->first();
 
-        if (! $license) {
+        if (!$license) {
             return true;
         }
 
@@ -336,10 +340,12 @@ class AiMeteredBillingService
         return true;
     }
 
-    private function maximumRequestCostKes(float $multiplier): float
+    private function maximumRequestCostKes(float $multiplier, int $providerCalls = 1): float
     {
-        $maxPromptTokens = (int) config('ai.pricing.max_prompt_bytes', 100000);
-        $maxCompletionTokens = (int) config('services.gemini.max_output_tokens', 350);
+        $maxPromptTokens = (int) config('ai.pricing.max_prompt_tokens', config('ai.pricing.max_prompt_bytes', 100000));
+        $maxCompletionTokens = $providerCalls > 1
+            ? (int) config('ai.tools.max_output_tokens', 600)
+            : (int) config('services.gemini.max_output_tokens', 350);
         $maximumInputRate = 0.0;
         $maximumOutputRate = 0.0;
         foreach ((array) config('ai.pricing.models', []) as $rates) {
@@ -351,7 +357,7 @@ class AiMeteredBillingService
         $maxMultiplier = min(3.0, max(0.5, is_finite($multiplier) ? $multiplier : 1.0));
         $maxFx = (float) config('ai.pricing.reservation_max_exchange_rate', 500.0);
 
-        return ceil($maxCostUsd * $maxMultiplier * $maxFx * 100) / 100;
+        return ceil($maxCostUsd * $maxMultiplier * $maxFx * $providerCalls * 100) / 100;
     }
 
     protected function getOrCreateUsageRow(Tenant $tenant, string $monthKey): AiTenantMonthlyUsage
@@ -378,7 +384,7 @@ class AiMeteredBillingService
         if ($this->fxRateService) {
             try {
                 $fx = $this->fxRateService->getUsdToKesRate();
-                if (! empty($fx['rate']) && is_numeric($fx['rate'])) {
+                if (!empty($fx['rate']) && is_numeric($fx['rate'])) {
                     return (float) $fx['rate'];
                 }
             } catch (\Throwable $e) {

@@ -71,6 +71,8 @@ return [
         'model' => env('GEMINI_MODEL', 'gemini-2.5-flash-lite'),
         'ca_bundle' => env('GEMINI_CA_BUNDLE', env('MPESA_CA_BUNDLE', 'C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt')),
         'fallback_models' => array_values(array_filter(array_map('trim', explode(',', env('GEMINI_FALLBACK_MODELS', 'gemini-3.5-flash-lite'))))),
+        'max_output_tokens' => (int) env('GEMINI_MAX_OUTPUT_TOKENS', 350),
+        'agent_timeout_seconds' => (int) env('GEMINI_AGENT_TIMEOUT_SECONDS', 20),
     ],
 
 ];

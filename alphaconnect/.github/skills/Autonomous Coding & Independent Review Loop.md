@@ -3,7 +3,7 @@ name: autonomous-coding-loop
 description: Enforces a strict, multi-turn, self-correcting engineering cycle tailored for the AlphaConnect project.
 ---
 
-# Skill: Autonomous Coding & Independent Review Loop (`/execute-code-loop`)
+# Skill: Autonomous Coding & Independent Review Loop (`/autonomous-coding-loop`)
 
 ## Purpose
 Enforces a strict, multi-turn, self-correcting engineering cycle tailored for the **AlphaConnect (Laravel)** project. A Coding Sub-Agent iteratively writes code and runs tests, while an independent Reviewer Sub-Agent verifies the output against Laravel best practices, security standards, and project architecture. The loop executes autonomously and **will not stop** until the Reviewer issues an explicit approval sign-off or the maximum iteration threshold is hit.
@@ -39,6 +39,7 @@ graph TD
 * **Context Assembly:** Read the current codebase and review the `LAST_REVIEW_FEEDBACK` (if `LOOP_COUNT > 0`).
 * **Implementation:** Modify, create, or refactor source files (PHP, Blade, JS) to fulfill the requirement or fix identified bugs. Use database transactions for multi-record operations and dispatch jobs for heavy background tasks.
 * **Internal Verification:** Automatically execute local test commands (e.g., `php artisan test --parallel`) and static analysis/linters (e.g., `./vendor/bin/pint`).
+* **Adversarial Verification:** Because this loop also tests, load and follow the `adversarial-production-tester` skill (`@.opencode/skills/adversarial-production-tester/SKILL.md`) to attack the change with realistic adversarial scenarios (authz/IDOR, financial & transactional integrity, concurrency, data integrity, notification paths); include its findings in the **Work Bundle** for Phase 2B.
 * **Handoff:** Gather the codebase diff and terminal logs into a **Work Bundle**, then pass control immediately to Phase 2B.
 
 #### Phase 2B: Reviewer Sub-Agent (Strict Quality Gate)

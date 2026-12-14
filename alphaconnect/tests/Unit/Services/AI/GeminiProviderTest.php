@@ -206,6 +206,29 @@ class GeminiProviderTest extends TestCase
         );
     }
 
+    public function test_it_preserves_a_bounded_gemini_error_message_for_generation_400_responses(): void
+    {
+        config([
+            'services.gemini.api_key' => 'test-key',
+            'services.gemini.model' => 'gemini-2.5-flash-lite',
+            'services.gemini.fallback_models' => [],
+        ]);
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'error' => ['message' => 'Invalid function response name.'],
+            ], 400),
+        ]);
+
+        $result = app(GeminiProvider::class)->generateContents(
+            [['role' => 'user', 'parts' => [['text' => 'test']]]],
+            ['pinnedModel' => 'gemini-2.5-flash-lite']
+        );
+
+        $this->assertSame('invalid_request', $result['error']);
+        $this->assertSame('Invalid function response name.', $result['provider_message']);
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), ':generateContent'));
+    }
+
     public function test_it_does_not_estimate_usage_or_retry_after_emitting_incomplete_stream_text(): void
     {
         config([

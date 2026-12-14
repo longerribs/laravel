@@ -40,6 +40,9 @@ Thumbs.db
 # VitePress & Cache Artefacts
 
 
+# AI Factory generated terminal evidence
+/.ai-factory/**/terminal.log
+
 # Package Manager Logs
 npm-debug.log*
 yarn-debug.log*

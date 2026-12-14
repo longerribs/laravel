@@ -34,16 +34,40 @@ ELARA is trained on ALPHACONNECT and can help with things like:
 - "Show me how vouchers work"
 - "What happens when a package expires?"
 
+ELARA can also look up current facts from the workspace you are using. For example:
+
+- "How many users are online right now?"
+- "What was our total revenue this month?"
+- "Which PPPoE sessions are active?"
+- "What is our current SMS wallet balance?"
+- "What is the health status of our routers?"
+
+When ELARA checks workspace data, the chat shows a short status such as **"Checking SMS balance..."**. A completed answer may also show which lookup it used. The lookup is read-only: ELARA reports the result but does not change subscriber, router, voucher, SMS, or billing records from the chat.
+
 ELARA answers based on how ALPHACONNECT works, so you get relevant, specific answers rather than general internet search results.
 
 ---
 
-## How Your Conversation Is Saved
+## Opening Previous Conversations
 
-- Your messages are saved to your account so you can continue the same chat later.
-- Use the **new chat** icon (the square with a plus) at the top of the panel to start a fresh conversation.
-- Conversations are private to you and the workspace you were using. Other workspaces cannot see them.
-- Messages are kept for about **90 days**, then removed automatically.
+The clock-shaped **history icon** at the top of the chat panel opens a list of your previous conversations for the current workspace.
+
+- Select a conversation to reopen it and view its messages.
+- The list shows the conversation title and the date it was last updated.
+- If there are no previous conversations, ELARA shows **"No previous conversations."**
+- If history cannot be loaded, try the **Refresh** action or check your connection.
+
+Conversations remain private to the signed-in user and the active workspace. Switching users or workspaces does not show the previous user's or workspace's history.
+
+## Starting a New Chat
+
+Use the **new chat** icon (the square with a plus) at the top of the panel to start a fresh conversation.
+
+- Starting a new chat clears the current chat view and returns ELARA to its greeting.
+- Older conversations remain available from the history list.
+- The new chat is saved when you send your first question.
+
+Messages are kept for about **90 days**, then removed automatically.
 
 ---
 
@@ -140,6 +164,7 @@ If you send messages too quickly, ELARA shows a **"Too many requests"** message.
 - **One question at a time.** ELARA handles focused questions better than long multi-part paragraphs.
 - **If the answer is wrong, say so.** You can type "that's not quite right" or ask a follow-up question to get a better response.
 - **Use the suggested prompts.** When you open the chat, ELARA shows a few clickable suggestions based on what page you are on. These are good starting points.
+- **Hide suggestions when you need more room.** Use the small close button above the suggestions. The question box remains available, and you can reopen suggestions from the **Suggestions** button.
 - **Ask again after an interruption.** Interrupted answers do not use a free message, so retrying costs nothing.
 
 ---

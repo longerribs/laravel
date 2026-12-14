@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Jobs\Concerns\InteractsWithTenantContext;
 use App\Models\SmsDeliveryReport;
 use App\Models\HotspotAccess;
 use App\Models\SmsRequest;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\Log;
  */
 class ProcessSmsDlrJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, InteractsWithTenantContext, Queueable, SerializesModels;
 
     public function __construct(
         public array $payload
@@ -71,13 +72,14 @@ class ProcessSmsDlrJob implements ShouldQueue
         }
 
         if ($smsRequest) {
-            $smsRequest->update([
-                'delivery_status' => $normalizedStatus,
-                'delivered_at'    => $deliveredAt ?: $smsRequest->delivered_at,
-                'status'          => $normalizedStatus === 'delivered' ? 'completed' : ($normalizedStatus === 'failed' ? 'failed' : $smsRequest->status),
-            ]);
+            $this->runInTenantContext($smsRequest->tenant_id, function () use ($smsRequest, $normalizedStatus, $deliveredAt, $failedAt, $reason, $providerMsgId): void {
+                $smsRequest->update([
+                    'delivery_status' => $normalizedStatus,
+                    'delivered_at'    => $deliveredAt ?: $smsRequest->delivered_at,
+                    'status'          => $normalizedStatus === 'delivered' ? 'completed' : ($normalizedStatus === 'failed' ? 'failed' : $smsRequest->status),
+                ]);
 
-            if ($normalizedStatus === 'failed') {
+                if ($normalizedStatus === 'failed') {
                 HotspotAccess::where('sms_expiry_sms_request_id', $smsRequest->id)
                     ->update(['sms_expiry_notified_at' => null]);
             }
@@ -93,6 +95,7 @@ class ProcessSmsDlrJob implements ShouldQueue
             ]);
 
             Log::info("ProcessSmsDlrJob: Updated SMS #{$smsRequest->id} to status: {$normalizedStatus}");
+            });
         } else {
             Log::warning("ProcessSmsDlrJob: No SMS request matching provider Msg ID: {$providerMsgId}");
         }

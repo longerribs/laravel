@@ -2,6 +2,7 @@
 
 namespace App\Jobs\PPPoE;
 
+use App\Jobs\Concerns\InteractsWithTenantContext;
 use App\Models\PPPoEService;
 use App\Services\PPPoE\PPPoESyncService;
 use Illuminate\Bus\Queueable;
@@ -14,7 +15,7 @@ use Exception;
 
 class ProvisionPPPoEJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, InteractsWithTenantContext, Queueable, SerializesModels;
 
     public $tries = 3;
     public $backoff = [10, 60, 300]; // 10s, 1m, 5m
@@ -26,7 +27,7 @@ class ProvisionPPPoEJob implements ShouldQueue
         Log::info("Provisioning PPPoE service: {$this->service->username}");
 
         try {
-            $result = $syncService->provision($this->service);
+            $result = $this->runInTenantContext($this->service->tenant_id, fn () => $syncService->provision($this->service));
             Log::info("PPPoE Provision Success", ['username' => $this->service->username, 'result' => $result]);
         } catch (Exception $e) {
             Log::error("PPPoE Provision Job Failed", [

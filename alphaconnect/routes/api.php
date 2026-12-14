@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ActiveSessionsController;
+use App\Http\Controllers\AIActionController;
 use App\Http\Controllers\AIController;
 use App\Http\Controllers\AIConversationController;
 use App\Http\Controllers\PPPoEController;
@@ -69,6 +70,8 @@ Route::middleware([
         Route::post('ai/chat/stream', [AIController::class, 'stream'])->name('ai.chat.stream');
         Route::post('ai/chat', [AIController::class, 'chat'])->name('ai.chat');
     });
+    Route::post('ai/actions/{action}/confirm', [AIActionController::class, 'confirm'])->name('ai.actions.confirm');
+    Route::post('ai/actions/{action}/cancel', [AIActionController::class, 'cancel'])->name('ai.actions.cancel');
     Route::post('ai/conversations', [AIConversationController::class, 'store'])->name('ai.conversations.store');
     Route::get('ai/conversations/{conversation}', [AIConversationController::class, 'show'])->name('ai.conversations.show');
     Route::delete('ai/conversations/{conversation}', [AIConversationController::class, 'destroy'])->name('ai.conversations.destroy');

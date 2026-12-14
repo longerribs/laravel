@@ -1,3 +1,8 @@
+---
+description: Standardized Kenyan phone validation for client and server code.
+argument-hint: "[feature or file] to apply the phone validation rules to"
+---
+
 # Standardized Kenyan Phone Validation
 
 ## Objective

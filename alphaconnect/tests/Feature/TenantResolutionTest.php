@@ -219,5 +219,27 @@ class TenantResolutionTest extends TestCase
             'is_primary' => true,
         ]);
     }
+
+    public function test_job_tenant_context_helper_sets_and_clears_context(): void
+    {
+        [$tenant] = $this->createTenantWithDomain('job-isp', 'job-isp.alphaconnect.co.ke');
+        $context = app(TenantContext::class);
+
+        $job = new class {
+            use \App\Jobs\Concerns\InteractsWithTenantContext;
+
+            public function execute(int $tenantId, callable $fn): mixed
+            {
+                return $this->runInTenantContext($tenantId, $fn);
+            }
+        };
+
+        $resolvedId = $job->execute($tenant->id, function () use ($context): int {
+            return $context->id();
+        });
+
+        $this->assertSame($tenant->id, $resolvedId);
+        $this->assertFalse($context->hasTenant());
+    }
 }
 
