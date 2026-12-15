@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "failure.schema.json",
+  "type": "object",
+  "required": ["category", "severity", "evidence", "suspectedRootCause", "confidence", "recommendedAction", "resolutionStatus"],
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": ["CODE_DEFECT", "TEST_DEFECT", "ENVIRONMENT_FAILURE", "FLAKY_TEST", "INTENT_MISMATCH", "UNKNOWN"]
+    },
+    "severity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]},
+    "evidence": {"type": "string", "minLength": 1},
+    "suspectedRootCause": {"type": "string"},
+    "confidence": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"]},
+    "recommendedAction": {"type": "string", "minLength": 1},
+    "assignedResponsibleAgent": {"type": "string"},
+    "resolutionStatus": {"type": "string", "enum": ["OPEN", "INVESTIGATING", "RESOLVED", "ESCALATED", "BLOCKED"]}
+  }
+}

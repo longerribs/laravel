@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "repair.schema.json",
+  "type": "object",
+  "required": ["repairId", "taskId", "rootCause", "changesMade", "expectedOutcome", "risks"],
+  "properties": {
+    "repairId": {"type": "string", "pattern": "^REPAIR-[A-Z0-9-]+$"},
+    "taskId": {"type": "string", "pattern": "^TASK-[A-Z0-9-]+$"},
+    "filesModified": {"type": "array", "items": {"type": "string"}},
+    "rootCause": {"type": "string", "minLength": 1},
+    "changesMade": {"type": "string", "minLength": 1},
+    "testsAddedOrModified": {"type": "array", "items": {"type": "string"}},
+    "expectedOutcome": {"type": "string", "minLength": 1},
+    "risks": {"type": "string"}
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "test-result.schema.json",
+  "type": "object",
+  "required": ["runId", "taskId", "command", "startedAt", "exitCode", "durationMs"],
+  "properties": {
+    "runId": {"type": "string", "pattern": "^RUN-[A-Z0-9-]+$"},
+    "taskId": {"type": "string", "pattern": "^TASK-[A-Z0-9-]+$"},
+    "command": {"type": "string", "minLength": 1},
+    "startedAt": {"type": "string", "format": "date-time"},
+    "exitCode": {"type": "integer"},
+    "durationMs": {"type": "integer", "minimum": 0},
+    "passed": {"type": "integer", "minimum": 0},
+    "failed": {"type": "integer", "minimum": 0},
+    "skipped": {"type": "integer", "minimum": 0}
+  }
+}

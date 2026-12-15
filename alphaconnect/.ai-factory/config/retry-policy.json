@@ -1,0 +1,7 @@
+{
+  "maximumRepairIterations": 5,
+  "maximumVerificationLoops": 3,
+  "newRunForEveryVerification": true,
+  "identicalFailureEscalationThreshold": 2,
+  "infrastructureFailuresConsumeRepairAttempts": false
+}

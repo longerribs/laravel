@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "task.schema.json",
+  "type": "object",
+  "required": ["taskId", "intent", "state", "createdAt"],
+  "properties": {
+    "taskId": {"type": "string", "pattern": "^TASK-[A-Z0-9-]+$"},
+    "intent": {"type": "string", "minLength": 1},
+    "plan": {"type": "string"},
+    "state": {
+      "type": "string",
+      "enum": ["QUEUED", "PLANNING", "IMPLEMENTING", "VERIFYING", "ANALYZING_FAILURE", "REPAIRING", "REVERIFYING", "REVIEW_REQUIRED", "BLOCKED", "COMPLETED", "CANCELLED"]
+    },
+    "createdAt": {"type": "string", "format": "date-time"},
+    "updatedAt": {"type": "string", "format": "date-time"},
+    "gitBaseline": {"type": "string"}
+  }
+}

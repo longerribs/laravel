@@ -1,0 +1,9 @@
+{
+  "requireApprovedPlan": true,
+  "requireAcceptanceCriteria": true,
+  "requireAutomatedTests": true,
+  "requireIndependentReview": true,
+  "requireAdversarialTesting": true,
+  "requireRegressionTests": true,
+  "allowCompletionWithApprovedExceptions": true
+}

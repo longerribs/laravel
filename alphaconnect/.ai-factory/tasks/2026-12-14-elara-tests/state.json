@@ -1,0 +1,12 @@
+{
+  "taskId": "TASK-2026-12-14-ELARA-TESTS",
+  "state": "REVIEW_REQUIRED",
+  "updatedAt": "2026-12-14T19:37:02.9029491+03:00",
+  "reason": "R4 evidence suites pass, but tenant-1 R4 prompt coverage remains explicitly missing.",
+  "latestRunId": "RUN-2026-12-14-R4-EVIDENCE",
+  "acceptanceStatus": {
+    "r4Evidence": "PASS",
+    "tenant1R4PromptCoverage": "NOT_COVERED",
+    "destructiveExecution": "NOT_RUN"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "AlphaConnect AI Factory",
+  "artifactRoot": ".ai-factory",
+  "workingDirectory": "C:\\xammp\\htdocs\\laravel\\alphaconnect",
+  "requireIndependentReview": true,
+  "requireAdversarialTesting": true,
+  "requirePersistedEvidence": true
+}

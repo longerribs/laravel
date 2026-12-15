@@ -1,0 +1,1 @@
+{"timestamp":"2026-12-14T19:37:02.9029491+03:00","fromState":"VERIFYING","toState":"REVIEW_REQUIRED","runId":"RUN-2026-12-14-R4-EVIDENCE","reason":"R4 evidence suites passed; tenant-1 R4 prompt coverage remains a gap and requires review."}

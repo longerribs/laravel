@@ -1,0 +1,25 @@
+{
+  "taskId": "TASK-2026-12-14-ELARA-TESTS",
+  "intent": "Create and run terminal test coverage for every ELARA prompt in tests/tests.md that is implemented, add missing seeding or fixtures, investigate failed tests, and persist verification evidence.",
+  "state": "REVIEW_REQUIRED",
+  "createdAt": "2026-12-14T19:36:40.7037427+03:00",
+  "updatedAt": "2026-12-14T19:37:02.9029491+03:00",
+  "acceptanceCriteria": [
+    "Prompt-level tests exist for implemented R0 and R1/Step 0 questions.",
+    "Any failed test is classified before repair.",
+    "Seeding or mocks use isolated test database data.",
+    "The relevant terminal suites pass without changing acceptance criteria.",
+    "Adversarial tenant/role/privacy cases remain verified.",
+    "Fresh evidence is stored under this task directory.",
+    "Tenant-1 R4 prompt coverage is explicitly identified as remaining review work."
+  ],
+  "sourceFiles": [
+    ".github/agents/ai-factory.agent.md",
+    ".github/skills/AI  FACTORY.md",
+    ".github/skills/Autonomous Coding & Independent Review Loop.md",
+    ".github/skills/adversarial-production-tester/adversarial-production-tester.md",
+    "tests/tests.md",
+    "docs/technical/08-decisions/elara-tool-calling-r1-r4-plan.md"
+  ],
+  "latestRunId": "RUN-2026-12-14-R4-EVIDENCE"
+}
