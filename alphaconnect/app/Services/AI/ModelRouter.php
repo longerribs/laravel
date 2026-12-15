@@ -126,6 +126,14 @@ class ModelRouter implements AiProviderInterface
             return [$this->geminiProvider];
         }
 
+        $pinnedModel = (string) ($options['pinnedModel'] ?? '');
+        if ($pinnedModel !== '' && str_starts_with($pinnedModel, 'nvidia/')) {
+            return [$this->nvidiaProvider];
+        }
+        if ($pinnedModel !== '' && str_starts_with($pinnedModel, 'gemini-')) {
+            return [$this->geminiProvider];
+        }
+
         $primary = (string) config('ai.routing.primary_provider', 'gemini');
         $fallback = (string) config('ai.routing.fallback_provider', 'nvidia');
 

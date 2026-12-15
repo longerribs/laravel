@@ -27,6 +27,10 @@ Audience: developers and system administrators. These pages describe implementat
 
 - [SMS lifecycle](03-modules/messaging/AlphaConnect_SMS_Lifecycle.md)
 
+### AI
+
+- [ELARA tool calling](03-modules/ai/elara-tool-calling.md)
+
 ## Operations and Reviews
 
 - [Console command reference](06-operations/console-commands.md)

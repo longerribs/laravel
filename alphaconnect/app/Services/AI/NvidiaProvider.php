@@ -176,7 +176,8 @@ class NvidiaProvider implements AiProviderInterface
         if (! empty($options['systemInstruction']['parts'][0]['text'])) {
             $messages[] = [
                 'role' => 'system',
-                'content' => (string) $options['systemInstruction']['parts'][0]['text'],
+                'content' => (string) $options['systemInstruction']['parts'][0]['text']
+                    ."\n\nFormatting rule: Do not use Markdown tables (|---|) or **bold** asterisks. Use plain text and simple bullet points.",
             ];
         }
 
@@ -286,7 +287,7 @@ class NvidiaProvider implements AiProviderInterface
         $choice = $data['choices'][0] ?? [];
         $message = (array) ($choice['message'] ?? []);
         $text = (string) ($message['content'] ?? '');
-        $finishReason = $choice['finish_reason'] ?? null;
+        $finishReason = isset($choice['finish_reason']) ? strtoupper((string) $choice['finish_reason']) : null;
         $usage = (array) ($data['usage'] ?? []);
 
         $functionCalls = [];
@@ -304,7 +305,7 @@ class NvidiaProvider implements AiProviderInterface
         $completionTokens = (int) ($usage['completion_tokens'] ?? 0);
         $totalTokens = (int) ($usage['total_tokens'] ?? ($promptTokens + $completionTokens));
         $usageAvailable = isset($usage['prompt_tokens']) || isset($usage['completion_tokens']);
-        $completed = in_array($finishReason, ['stop', 'tool_calls', 'function_call'], true) || $text !== '' || $functionCalls !== [];
+        $completed = in_array($finishReason, ['STOP', 'TOOL_CALLS', 'FUNCTION_CALL'], true) || $text !== '' || $functionCalls !== [];
 
         return $this->generationResult(
             text: $text,
@@ -370,7 +371,7 @@ class NvidiaProvider implements AiProviderInterface
                 }
 
                 if (isset($choice['finish_reason']) && $choice['finish_reason'] !== null) {
-                    $result['finish_reason'] = (string) $choice['finish_reason'];
+                    $result['finish_reason'] = strtoupper((string) $choice['finish_reason']);
                     $result['completed'] = true;
                 }
 
