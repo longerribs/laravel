@@ -1,0 +1,53 @@
+{
+  "runId": "RUN-2026-12-15-MODEL-PROBE",
+  "taskId": "TASK-2026-12-15-MODEL-SMOKE",
+  "command": "Direct Gemini generateContent probes plus php app-level GeminiProvider fallback probe",
+  "startedAt": "2026-12-15T23:35:00+03:00",
+  "endedAt": "2026-12-15T23:38:53+03:00",
+  "exitCode": 0,
+  "durationMs": 15000,
+  "passed": 3,
+  "failed": 1,
+  "skipped": 0,
+  "probes": [
+    {
+      "name": "models_list",
+      "model": null,
+      "httpStatus": 200,
+      "result": "gemini-2.5-flash-lite is listed with generateContent support"
+    },
+    {
+      "name": "question_primary",
+      "model": "gemini-2.5-flash-lite",
+      "httpStatus": 404,
+      "result": "NOT_FOUND: model no longer available to new users"
+    },
+    {
+      "name": "question_fallback",
+      "model": "gemini-3.5-flash-lite",
+      "httpStatus": 200,
+      "latencyMs": 1681,
+      "promptTokens": 24,
+      "outputTokens": 26,
+      "result": "SMOKE-OK; one-sentence ELARA answer returned"
+    },
+    {
+      "name": "tool_calling_fallback",
+      "model": "gemini-3.5-flash-lite",
+      "httpStatus": 200,
+      "latencyMs": 942,
+      "promptTokens": 42,
+      "outputTokens": 10,
+      "result": "functionCall sms_balance returned"
+    },
+    {
+      "name": "app_level_fallback",
+      "model": "gemini-3.5-flash-lite",
+      "httpStatus": 200,
+      "latencyMs": 9394,
+      "promptTokens": 24,
+      "outputTokens": 25,
+      "result": "configured primary 2.5 returned 404; provider served 3.5 and completed"
+    }
+  ]
+}

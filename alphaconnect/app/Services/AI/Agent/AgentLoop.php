@@ -3,7 +3,7 @@
 namespace App\Services\AI\Agent;
 
 use App\Services\AI\AIPromptBuilder;
-use App\Services\AI\GeminiProvider;
+use App\Services\AI\Contracts\AiProviderInterface;
 use App\Services\AI\Tools\ToolContext;
 use App\Services\AI\Tools\ToolRegistry;
 use App\Services\AI\Tools\ToolRunner;
@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
 final class AgentLoop
 {
     public function __construct(
-        private readonly GeminiProvider $provider,
+        private readonly AiProviderInterface $provider,
         private readonly AIPromptBuilder $promptBuilder,
         private readonly ToolRegistry $registry,
         private readonly ToolRunner $runner,

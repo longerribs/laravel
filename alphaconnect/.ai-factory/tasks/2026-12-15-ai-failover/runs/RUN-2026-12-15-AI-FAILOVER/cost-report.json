@@ -1,0 +1,61 @@
+{
+  "runId": "RUN-2026-12-15-AI-FAILOVER",
+  "taskId": "TASK-2026-12-15-AI-FAILOVER",
+  "conversionRateSource": {
+    "primaryResolver": "App\\Services\\Licensing\\FxRateService::getUsdToKesRate() -> https://open.er-api.com/v6/latest/USD (cached 1h)",
+    "primaryFallbackConfig": "licensing.fx_fallback_rate",
+    "primaryFallbackValue": 129.5,
+    "secondaryFallbackConfig": "ai.pricing.fallback_exchange_rate",
+    "secondaryFallbackValue": 130.0,
+    "observedFxServiceResult": {
+      "rate": 129.5,
+      "provider": "FallbackDefault",
+      "is_fallback": true,
+      "note": "Live FX API was unreachable in this environment; FxRateService returned its 129.50 fallback."
+    },
+    "observedRateUsedByBilling": 130.0,
+    "observedRateUsedReason": "Container-resolved AiMeteredBillingService has fxRateService = NULL, so resolveExchangeRate() uses ai.pricing.fallback_exchange_rate = 130.00.",
+    "explicitlyInjectedRate": 129.5
+  },
+  "multiplier": 1.0,
+  "perMillionKesAt130": {
+    "gemini-3.5-flash-lite": { "input": 39.0, "output": 325.0 },
+    "gemini-flash-lite-latest": { "input": 39.0, "output": 325.0 },
+    "nvidia/nemotron-3.5-lightning-30b-a3b": { "input": 0.0, "output": 0.0 }
+  },
+  "failoverProbeCosts": [
+    {
+      "hop": "primary_model",
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "prompt_tokens": 26,
+      "completion_tokens": 26,
+      "cost_usd": 0.0000728,
+      "cost_kes_at_130": 0.01,
+      "cost_kes_at_129_5": 0.01
+    },
+    {
+      "hop": "fallback_model",
+      "provider": "gemini",
+      "model": "gemini-flash-lite-latest",
+      "prompt_tokens": 26,
+      "completion_tokens": 26,
+      "cost_usd": 0.0000728,
+      "cost_kes_at_130": 0.01,
+      "cost_kes_at_129_5": 0.01
+    },
+    {
+      "hop": "fallback_provider",
+      "provider": "nvidia",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "prompt_tokens": 44,
+      "completion_tokens": 28,
+      "cost_usd": 0.0,
+      "cost_kes_at_130": 0.0,
+      "cost_kes_at_129_5": 0.0
+    }
+  ],
+  "totalProbeCostUsd": 0.0001456,
+  "totalProbeCostKesAt130": 0.02,
+  "totalProbeCostKesAt129_5": 0.02
+}

@@ -1,0 +1,51 @@
+{
+  "runId": "RUN-2026-12-15-AI-FAILOVER",
+  "taskId": "TASK-2026-12-15-AI-FAILOVER",
+  "command": "php artisan test tests/Feature/AiFailoverTest.php tests/Unit/Services/AI/GeminiProviderTest.php tests/Unit/Services/AI/ModelRouterTest.php tests/Unit/Services/AI/AiMeteredBillingServiceTest.php; php failover_probe.php (script committed in this run dir)",
+  "startedAt": "2026-12-15T23:55:00+03:00",
+  "endedAt": "2026-12-16T00:05:00+03:00",
+  "durationMs": 600000,
+  "passed": 16,
+  "failed": 0,
+  "skipped": 0,
+  "notes": "Failover feature test adds 3 cases (27 assertions). Full focused AI suite 16 passed / 86 assertions. Live probe sent the same question to Gemini primary, Gemini fallback alias, and NVIDIA provider; all three returned FAILOVER-OK with usage. Model-level failover applies on the first agent turn only: AgentLoop pins the served model after turn 1, so the fallback model is retried on turn 1 but not on later pinned turns (reviewer REVIEW-002).",
+  "verification": {
+    "reviewerDecision": "PASS",
+    "assertionCensusMatch": "3 + 9 + 2 + 2 tests = 16; 27 + 41 + 6 (+4 mock expectations) + 8 = 86 assertions",
+    "probeScript": "runs/RUN-2026-12-15-AI-FAILOVER/failover_probe.php",
+    "costProbeScript": "runs/RUN-2026-12-15-AI-FAILOVER/cost_probe.php"
+  },
+  "liveProbe": {
+    "question": "In one sentence, what does ELARA help an ISP do? Reply with the token FAILOVER-OK at the start.",
+    "primary_model": {
+      "provider": "gemini",
+      "requested_model": "gemini-3.5-flash-lite",
+      "served_model": "gemini-3.5-flash-lite",
+      "completed": true,
+      "error": null,
+      "prompt_tokens": 26,
+      "completion_tokens": 26,
+      "elapsed_ms": 2813
+    },
+    "fallback_model": {
+      "provider": "gemini",
+      "requested_model": "gemini-flash-lite-latest",
+      "served_model": "gemini-flash-lite-latest",
+      "completed": true,
+      "error": null,
+      "prompt_tokens": 26,
+      "completion_tokens": 26,
+      "elapsed_ms": 1706
+    },
+    "fallback_provider": {
+      "provider": "nvidia",
+      "requested_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "served_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "completed": true,
+      "error": null,
+      "prompt_tokens": 44,
+      "completion_tokens": 28,
+      "elapsed_ms": 1614
+    }
+  }
+}

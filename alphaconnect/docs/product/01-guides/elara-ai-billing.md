@@ -69,7 +69,7 @@ When pay-as-you-go is enabled, ELARA keeps working after the free tier is exhaus
 
 The combined cost is tracked in Kenyan Shillings (KES) and appears as a line item on your next ALPHACONNECT platform invoice.
 
-ELARA uses `gemini-2.5-flash-lite` as its primary model and automatically falls back to `gemini-3.5-flash-lite` if the primary is unavailable. The model that actually served the answer determines the rate used for that answer.
+ELARA uses `gemini-3.5-flash-lite` as its primary model and automatically falls back to the `gemini-flash-lite-latest` alias if the primary is unavailable. The model that actually served the answer determines the rate used for that answer.
 
 ### Typical Cost Range
 

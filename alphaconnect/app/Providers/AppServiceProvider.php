@@ -6,6 +6,8 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Observers\DashboardCacheObserver;
+use App\Services\AI\Contracts\AiProviderInterface;
+use App\Services\AI\ModelRouter;
 use App\Services\AI\Tools\Read\AiBillingStatusTool;
 use App\Services\AI\Tools\Read\CustomerAnalyticsTool;
 use App\Services\AI\Tools\Read\FindExpiringCustomersTool;
@@ -60,6 +62,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(TenantContext::class, fn () => new TenantContext());
+        $this->app->bind(AiProviderInterface::class, ModelRouter::class);
 
         $this->app->singleton(ToolRegistry::class, function ($app): ToolRegistry {
             return new ToolRegistry([

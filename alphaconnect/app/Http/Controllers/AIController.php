@@ -491,7 +491,7 @@ class AIController extends Controller
             'user_id' => $user->id,
             'title' => 'New chat',
             'provider' => 'gemini',
-            'model' => config('services.gemini.model', 'gemini-2.5-flash-lite'),
+            'model' => config('services.gemini.model', 'gemini-3.5-flash-lite'),
         ]);
     }
 

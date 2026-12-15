@@ -1,0 +1,14 @@
+{
+  "runId": "RUN-2026-12-15-MODEL-PROBE",
+  "taskId": "TASK-2026-12-15-MODEL-SMOKE",
+  "failurePresent": true,
+  "classification": "ENVIRONMENT_INFRASTRUCTURE",
+  "severity": "HIGH",
+  "evidence": "Direct API call to models/gemini-2.5-flash-lite:generateContent returned HTTP 404 NOT_FOUND with message 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite.' The models list still lists the model, but generation is rejected.",
+  "suspectedRootCause": "Google retired gemini-2.5-flash-lite for this API project. Configuration still targets the retired model as primary (GEMINI_MODEL, config/services.php default, config/ai.php pricing, docs, tests).",
+  "confidence": "HIGH",
+  "recommendedAction": "Set GEMINI_MODEL=gemini-3.5-flash-lite in .env and .env.example, update config defaults, pricing/docs/tests, clear config cache, and re-run the smoke test. Until then every request pays a failed primary attempt before falling back.",
+  "resolutionStatus": "RESOLVED",
+  "resolutionRunId": "RUN-2026-12-15-MODEL-REPLACE",
+  "resolution": "Primary set to gemini-3.5-flash-lite; fallback set to gemini-flash-lite-latest; live probe and 19 focused tests passed."
+}

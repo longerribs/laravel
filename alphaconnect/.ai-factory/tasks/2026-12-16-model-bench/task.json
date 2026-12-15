@@ -1,0 +1,23 @@
+{
+  "taskId": "TASK-2026-12-16-MODEL-BENCH",
+  "intent": "Benchmark 3 targets (Gemini primary, Gemini fallback alias, NVIDIA nemotron) on the same two questions (general Q&A + tool calling), measure accuracy/reliability/latency/token efficiency, run statistical comparison, and derive a data-based price for NVIDIA nemotron-3.5-lightning-30b-a3b.",
+  "state": "COMPLETED",
+  "createdAt": "2026-12-16T00:20:00+03:00",
+  "updatedAt": "2026-12-16T00:45:00+03:00",
+  "latestRunId": "RUN-2026-12-16-MODEL-BENCH",
+  "plan": [
+    "Run Q1 (general pro-rata Q&A, ground truth 1080) and Q2 (tool call, expected sms_balance) against gemini-3.5-flash-lite, gemini-flash-lite-latest, and nvidia/nemotron-3.5-lightning-30b-a3b.",
+    "5 runs per model per question; capture accuracy, reliability, latency, prompt/completion/total tokens.",
+    "Re-run two contaminated/ambiguous cells (429 rate-limit and a split-number answer) with 7s spacing.",
+    "Compute mean, median, SD, CV, 95% CI, and % deltas vs Gemini primary.",
+    "Derive NVIDIA per-1M-token price from token penalty and latency advantage.",
+    "Persist evidence under .ai-factory."
+  ],
+  "acceptanceCriteria": [
+    "All three targets tested on both questions with >=5 runs each.",
+    "Accuracy, reliability, latency, and token metrics reported with +/- percentages.",
+    "Statistical comparison includes central tendency, dispersion, and 95% CI.",
+    "NVIDIA price derived with a reproducible formula and sensitivity scenarios.",
+    "Evidence persisted and reproducible."
+  ]
+}

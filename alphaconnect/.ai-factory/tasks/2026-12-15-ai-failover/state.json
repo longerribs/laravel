@@ -1,0 +1,25 @@
+{
+  "taskId": "TASK-2026-12-15-AI-FAILOVER",
+  "state": "COMPLETED",
+  "updatedAt": "2026-12-16T00:20:00+03:00",
+  "reason": "Independent reviewer returned PASS. Failover tests pass (3 tests, 27 assertions; focused suite 16 passed / 86 assertions) and live probe answered the same question on primary model, fallback model, and fallback provider.",
+  "latestRunId": "RUN-2026-12-15-AI-FAILOVER",
+  "review": {
+    "reviewer": "reviewer subagent",
+    "decision": "PASS",
+    "reviewedAt": "2026-12-16T00:18:00+03:00",
+    "followUps": [
+      "REVIEW-004: provider_rate_limited (Gemini 429) is not in ModelRouter::isFailoverError(); tracked as TASK-2026-12-16-PROVIDER-429-FAILOVER."
+    ]
+  },
+  "acceptanceStatus": {
+    "modelFailoverTest": "PASS",
+    "providerFailoverTest": "PASS",
+    "sameQuestionAllHopsTest": "PASS",
+    "focusedTests": "PASS",
+    "livePrimaryModel": "PASS",
+    "liveFallbackModel": "PASS",
+    "liveFallbackProvider": "PASS",
+    "independentReview": "PASS"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "runId": "RUN-2026-12-15-MODEL-REPLACE",
+  "taskId": "TASK-2026-12-15-MODEL-SMOKE",
+  "command": "php artisan config:clear; php gemini_probe.php; php artisan test tests/Unit/Services/AI/GeminiProviderTest.php tests/Unit/Services/AI/ModelRouterTest.php tests/Unit/Services/AI/AiMeteredBillingServiceTest.php tests/Unit/Services/AI/Tools/ToolPrimitivesTest.php",
+  "startedAt": "2026-12-15T23:45:00+03:00",
+  "endedAt": "2026-12-15T23:47:00+03:00",
+  "exitCode": 0,
+  "durationMs": 30000,
+  "passed": 19,
+  "failed": 0,
+  "skipped": 0,
+  "notes": "Primary replaced with gemini-3.5-flash-lite; fallback set to gemini-flash-lite-latest. Live probe served gemini-3.5-flash-lite with no 404. Focused unit suites passed 19/19."
+}

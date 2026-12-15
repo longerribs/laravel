@@ -1,0 +1,28 @@
+{
+  "runId": "RUN-2026-12-16-MODEL-BENCH",
+  "taskId": "TASK-2026-12-16-MODEL-BENCH",
+  "failurePresent": true,
+  "events": [
+    {
+      "id": "EVT-429",
+      "cell": "gemini_alias/tool",
+      "classification": "ENVIRONMENT_INFRASTRUCTURE",
+      "severity": "LOW",
+      "observed": "4/5 runs returned provider_rate_limited (HTTP 429) in the first pass.",
+      "rootCause": "Benchmark burst exceeded Gemini free-tier RPM on the shared API key; not a model defect.",
+      "action": "Re-ran the cell with 7s spacing; 5/5 success and 5/5 accuracy.",
+      "resolutionStatus": "RESOLVED"
+    },
+    {
+      "id": "EVT-FORMAT",
+      "cell": "gemini_primary/general",
+      "classification": "TEST_DEFECT",
+      "severity": "LOW",
+      "observed": "One answer rendered as '10\\n80' so the strict regex for '1080' failed.",
+      "rootCause": "Answer formatting split the digits; value was correct.",
+      "action": "Re-ran with 7s spacing; 5/5 returned '1080'. Strict accuracy restored to 100%.",
+      "resolutionStatus": "RESOLVED"
+    }
+  ],
+  "overallClassification": "RESOLVED_NO_OPEN_DEFECT"
+}

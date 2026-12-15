@@ -1,0 +1,27 @@
+{
+  "taskId": "TASK-2026-12-16-MODEL-BENCH",
+  "state": "COMPLETED",
+  "updatedAt": "2026-12-16T00:55:00+03:00",
+  "reason": "Benchmark executed and NVIDIA price applied to config/ai.php at $0.19 input / $1.55 output per 1M.",
+  "latestRunId": "RUN-2026-12-16-MODEL-BENCH",
+  "note": "Measurement task plus approved config change. Only config/ai.php pricing values changed.",
+  "pricingApplied": {
+    "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "input_per_million_usd": 0.19,
+    "output_per_million_usd": 1.55,
+    "file": "config/ai.php",
+    "verified": "calculateCost(1M in, 1M out) = $1.74 = KES 226.20 at 130"
+  },
+  "acceptanceStatus": {
+    "bothQuestionsRun": "PASS",
+    "min5RunsPerCell": "PASS",
+    "accuracyReliabilityMeasured": "PASS",
+    "latencyMeasured": "PASS",
+    "tokenEfficiencyMeasured": "PASS",
+    "statisticalComparison": "PASS",
+    "nvidiaPricingDerived": "PASS",
+    "nvidiaPricingApplied": "PASS",
+    "aiUnitAndFailoverTests": "PASS (27 passed, 149 assertions)",
+    "preExistingFeatureFailures": "UNRELATED (AiMeteredBillingTest: same 5 failures with price reverted to 0.00)"
+  }
+}

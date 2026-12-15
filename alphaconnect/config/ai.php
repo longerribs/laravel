@@ -28,7 +28,16 @@ return [
                 'input_per_million_usd' => 0.30,
                 'output_per_million_usd' => 2.50,
             ],
+            'nvidia/nemotron-3.5-lightning-30b-a3b' => [
+                'input_per_million_usd' => 0.19,
+                'output_per_million_usd' => 1.55,
+            ],
         ],
+    ],
+
+    'routing' => [
+        'primary_provider' => env('AI_PRIMARY_PROVIDER', 'gemini'),
+        'fallback_provider' => env('AI_FALLBACK_PROVIDER', 'nvidia'),
     ],
 
     'tools' => [

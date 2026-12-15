@@ -1,0 +1,8 @@
+{
+  "taskId": "TASK-2026-12-15-MODEL-SMOKE",
+  "intent": "Send a direct smoke-test question to gemini-2.5-flash-lite, report whether the configured primary model is usable, and replace it with an available Google model.",
+  "state": "REVIEW_REQUIRED",
+  "createdAt": "2026-12-15T23:35:00+03:00",
+  "updatedAt": "2026-12-15T23:47:00+03:00",
+  "latestRunId": "RUN-2026-12-15-MODEL-REPLACE"
+}

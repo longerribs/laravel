@@ -1,0 +1,14 @@
+{
+  "taskId": "TASK-2026-12-15-MODEL-SMOKE",
+  "state": "REVIEW_REQUIRED",
+  "updatedAt": "2026-12-15T23:47:00+03:00",
+  "reason": "Primary replaced with gemini-3.5-flash-lite and fallback set to gemini-flash-lite-latest. Live probe and 19 focused tests pass. Independent review has not been run.",
+  "latestRunId": "RUN-2026-12-15-MODEL-REPLACE",
+  "acceptanceStatus": {
+    "primaryModelReachable": "PASS",
+    "fallbackModelReachable": "PASS",
+    "toolCallingOnPrimary": "PASS",
+    "appLevelPrimary": "PASS",
+    "focusedTests": "PASS"
+  }
+}

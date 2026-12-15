@@ -4,6 +4,7 @@ namespace App\Services\AI;
 
 use App\Models\AiConversation;
 use App\Services\AI\Agent\AgentLoop;
+use App\Services\AI\Contracts\AiProviderInterface;
 use App\Services\AI\Tools\ToolContext;
 use Closure;
 use Illuminate\Support\Facades\Cache;
@@ -14,7 +15,7 @@ class AIChatService
     public function __construct(
         protected AIPromptBuilder $promptBuilder,
         protected DocumentationRetrievalService $documentationRetrievalService,
-        protected GeminiProvider $geminiProvider,
+        protected AiProviderInterface $geminiProvider,
         protected FrequentQuestionService $frequentQuestionService,
         protected ?AgentLoop $agentLoop = null,
     ) {}
@@ -39,7 +40,7 @@ class AIChatService
             'prompt_tokens' => is_numeric($result['prompt_tokens'] ?? null) ? (int) $result['prompt_tokens'] : null,
             'completion_tokens' => is_numeric($result['completion_tokens'] ?? null) ? (int) $result['completion_tokens'] : null,
             'total_tokens' => is_numeric($result['total_tokens'] ?? null) ? (int) $result['total_tokens'] : null,
-            'model' => $result['model'] ?? 'gemini-2.5-flash-lite',
+            'model' => $result['model'] ?? 'gemini-3.5-flash-lite',
             'completed' => (bool) ($result['completed'] ?? false),
             'usage_available' => (bool) ($result['usage_available'] ?? false),
             'finish_reason' => $result['finish_reason'] ?? null,

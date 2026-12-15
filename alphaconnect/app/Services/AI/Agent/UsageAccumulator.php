@@ -72,7 +72,7 @@ final class UsageAccumulator
 
     public function primaryModel(): string
     {
-        return $this->models[0] ?? (string) config('services.gemini.model', 'gemini-2.5-flash-lite');
+        return $this->models[0] ?? (string) config('services.gemini.model', 'gemini-3.5-flash-lite');
     }
 
     public function toArray(): array

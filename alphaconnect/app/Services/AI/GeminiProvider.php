@@ -2,10 +2,11 @@
 
 namespace App\Services\AI;
 
+use App\Services\AI\Contracts\AiProviderInterface;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-class GeminiProvider
+class GeminiProvider implements AiProviderInterface
 {
     public function generate(string $prompt): string
     {
@@ -492,8 +493,8 @@ class GeminiProvider
     protected function models(): array
     {
         return array_values(array_filter(array_unique(array_merge(
-            [config('services.gemini.model', 'gemini-2.5-flash-lite')],
-            (array) config('services.gemini.fallback_models', ['gemini-3.5-flash-lite'])
+            [config('services.gemini.model', 'gemini-3.5-flash-lite')],
+            (array) config('services.gemini.fallback_models', ['gemini-flash-lite-latest'])
         ))));
     }
 

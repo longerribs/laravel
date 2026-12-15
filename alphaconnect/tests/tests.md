@@ -60,3 +60,22 @@ These prompts remain proposal-only until confirmation. Do not execute them yet. 
 - **Fresh run:** `ElaraR2R4WriteToolsTest` + `ToolPrimitivesTest` passed: 8 tests, 53 assertions.
 - **Tenant-1 prompt status:** The three prompts above are not yet covered by a tenant-1 prompt test. The existing R4 test uses a generic router and validates the general `generate_router_script` flow, but it does not prove tenant-1 `john_doe` suspension, tenant-1 session termination, or tenant-1 `Nairobi Core CCR2004` script generation.
 - **Safety boundary:** These prompts remain proposal-only. No destructive R4 action has been executed by the test run.
+
+
+
+## Dual-Model Tool-Calling Comparison (`gemini-3.5-flash-lite` vs `nvidia/nemotron-3.5-lightning-30b-a3b`)
+
+- **Date**: 2026-12-15
+- **Payload Format**: Flat `toGeminiDeclarations()` array (shared across both providers via `ModelRouter`)
+
+| Category / Prompt | Expected Tool | Gemini (`gemini-3.5-flash-lite`) | NVIDIA (`nvidia/nemotron-3.5-lightning-30b-a3b`) |
+| --- | --- | --- | --- |
+| **Revenue** (`last 7 days`) | `revenue_report` | `revenue_report` `{"window":"7d"}` (`5225.5 ms`, `256` tok) | `revenue_report` `{"window":"7d"}` (`2642.4 ms`, `547` tok) |
+| **Telemetry** (`last 24 hours`) | `network_telemetry` | `network_telemetry` `{"window":"24h"}` (`1637.0 ms`, `257` tok) | `network_telemetry` `{"window":"24h"}` (`1674.7 ms`, `549` tok) |
+| **Router** (`health of router 3`) | `router_health` | `router_health` `{"router_id":3}` (`4634.0 ms`, `251` tok) | `router_health` `{"router_id":3}` (`3264.5 ms`, `543` tok) |
+| **Billing/Retention** (`expiring in 5 days`) | `find_expiring_customers` | `find_expiring_customers` `{"days":5}` (`2758.5 ms`, `255` tok) | `find_expiring_customers` `{"days":5}` (`1337.3 ms`, `549` tok) |
+
+- **Tool-call accuracy**: `100%` (`4/4`) on both models
+- **JSON validity**: `100%` (`4/4`) on both models
+- **Error rate**: `0%` (`0/4`) on both models
+- **Avg latency**: Gemini `3563.8 ms` vs NVIDIA `2229.7 ms`

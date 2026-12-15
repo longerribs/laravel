@@ -1,0 +1,23 @@
+{
+  "taskId": "TASK-2026-12-15-AI-FAILOVER",
+  "intent": "Create automated tests for model failover (same question, primary then Gemini fallback model) and provider failover (Gemini -> NVIDIA), and run one live question across both Gemini models and the NVIDIA provider.",
+  "state": "COMPLETED",
+  "createdAt": "2026-12-15T23:55:00+03:00",
+  "updatedAt": "2026-12-16T00:20:00+03:00",
+  "latestRunId": "RUN-2026-12-15-AI-FAILOVER",
+  "plan": [
+    "Add tests/Feature/AiFailoverTest.php with model-failover, provider-failover, and same-question-all-hops cases using Http::fake against the real providers.",
+    "Run the focused AI test suites and confirm pass/assertion counts.",
+    "Run one live question across primary model, fallback model, and fallback provider.",
+    "Persist task/run evidence under .ai-factory.",
+    "Independently review and close to COMPLETED."
+  ],
+  "acceptanceCriteria": [
+    "A primary-model 404 re-sends the same question to the configured Gemini fallback model and reports the fallback model.",
+    "When both Gemini models fail, ModelRouter fails over to NVIDIA and returns its answer.",
+    "The exact same question body reaches primary model, fallback model, and fallback provider in order.",
+    "Focused AI test suites pass with 0 failures/skips.",
+    "Live probe answers the same question on primary model, fallback model, and fallback provider.",
+    "Independent reviewer returns PASS."
+  ]
+}

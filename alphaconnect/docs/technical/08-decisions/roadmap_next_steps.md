@@ -648,20 +648,20 @@ This update is a partial implementation, not closure of the 37-gap backlog. Focu
 
 ## ELARA AI — Gemini Model Configuration (2026-12-03)
 
-> **Status: Implemented and active locally.** ELARA uses `gemini-2.5-flash-lite` as primary and only `gemini-3.5-flash-lite` as automatic fallback. This supersedes the earlier model-name/pricing recommendation dated 2026-11-29.
+> **Status: Implemented and active locally; primary updated 2026-12-15.** ELARA uses `gemini-3.5-flash-lite` as primary and `gemini-flash-lite-latest` as the automatic fallback alias. `gemini-2.5-flash-lite` returns HTTP 404 ("no longer available to new users") and was removed as the primary.
 
 ### Configured Model Chain
 
 | Model ID | Role | Standard paid rate per 1M tokens |
 |---|---|---|
-| `gemini-2.5-flash-lite` | Primary | $0.10 input / $0.40 output |
-| `gemini-3.5-flash-lite` | Sole fallback | $0.30 input / $2.50 output |
+| `gemini-3.5-flash-lite` | Primary | $0.30 input / $2.50 output |
+| `gemini-flash-lite-latest` | Fallback alias (currently resolves to `gemini-3.5-flash-lite`) | Rate of the served model |
 
-Google may restrict `gemini-2.5-flash-lite` to API projects that have previously used 2.5 access; otherwise the provider should fall through to `gemini-3.5-flash-lite`.
+`gemini-2.5-flash-lite` is retained only for historical usage pricing. Live probe on 2026-12-15: `gemini-3.5-flash-lite` returned HTTP 200 and a `sms_balance` function call.
 
 ### Runtime and Billing Behavior
 
-- Active `.env` and Laravel runtime configuration resolve the primary to `gemini-2.5-flash-lite` and the sole fallback to `gemini-3.5-flash-lite`.
+- Active `.env` and Laravel runtime configuration resolve the primary to `gemini-3.5-flash-lite` and the fallback to `gemini-flash-lite-latest`.
 - `config/services.php`, `.env.example`, `config/ai.php`, provider defaults, conversation defaults, and metered-billing pricing are aligned to these stable model IDs.
 - Regular and streamed provider calls use the same de-duplicated model order.
 - Streaming reports the model that actually produced content, and chat/conversation metadata records the serving model rather than assuming the primary.
@@ -672,8 +672,8 @@ Google may restrict `gemini-2.5-flash-lite` to API projects that have previously
 
 `.env.example` documents:
 ```env
-GEMINI_MODEL=gemini-2.5-flash-lite
-GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_MODELS=gemini-flash-lite-latest
 ```
 
 Before deployment: verify deployment secrets and cached configuration do not retain an older model chain, refresh `php artisan config:cache`, and confirm the configured API key can use or reach the primary/fallback models in a non-production smoke test. Do not copy model credentials into frontend configuration.
@@ -874,7 +874,7 @@ These are safe to register once the function-calling layer exists. Risk tier gov
 7. **Queue R3 side effects.** Create SMS requests and dispatch `SendSmsJob`; return "queued", never "sent". Cap recipients and vouchers per run.
 8. **Audit everything.** Persist proposal, confirmation, execution result, actor, tenant, and idempotency key in `ai_tool_calls`; attach tool results to `ai_messages.metadata`.
 9. **Tool-loop billing.** Accumulate prompt/completion tokens across planner and tool turns and finalize the reservation once.
-10. **Provider support check.** Confirm function calling works on `gemini-2.5-flash-lite` and the fallback model before enabling the loop; keep the current text-only path for documentation Q&A.
+10. **Provider support check.** Confirmed 2026-12-15: `gemini-3.5-flash-lite` returns HTTP 200 and emits `functionCall` for a declared tool. `gemini-2.5-flash-lite` is retired (HTTP 404).
 
 ### F. Recommended implementation order
 

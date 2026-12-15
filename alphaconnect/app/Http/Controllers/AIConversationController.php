@@ -38,7 +38,7 @@ class AIConversationController extends Controller
             'user_id' => $request->user()->id,
             'title' => 'New chat',
             'provider' => 'gemini',
-            'model' => config('services.gemini.model', 'gemini-2.5-flash-lite'),
+            'model' => config('services.gemini.model', 'gemini-3.5-flash-lite'),
         ]);
 
         return response()->json([
@@ -63,6 +63,7 @@ class AIConversationController extends Controller
                 'id' => $message->id,
                 'role' => $message->role,
                 'content' => $message->content,
+                'metadata' => $message->metadata,
                 'created_at' => $message->created_at,
             ]),
         ]);

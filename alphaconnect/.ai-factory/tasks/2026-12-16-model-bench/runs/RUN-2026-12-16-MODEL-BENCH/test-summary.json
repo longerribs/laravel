@@ -1,0 +1,21 @@
+{
+  "runId": "RUN-2026-12-16-MODEL-BENCH",
+  "taskId": "TASK-2026-12-16-MODEL-BENCH",
+  "command": "php benchmark.php; php benchmark-repairs.php; php analysis.php",
+  "startedAt": "2026-12-16T00:20:00+03:00",
+  "endedAt": "2026-12-16T00:45:00+03:00",
+  "durationMs": 1500000,
+  "cells": "3 targets x 2 questions x 5 runs = 30 calls; + 2 repaired cells x 5 runs = 10 calls",
+  "passed": "all cells 5/5 accuracy and 5/5 reliability after repair",
+  "failed": 0,
+  "notes": "First pass contamination classified ENVIRONMENT (Gemini free-tier 429) and a formatting artefact (1080 split across lines). Both re-run cleanly.",
+  "artifacts": [
+    "benchmark.php",
+    "benchmark-results.json",
+    "benchmark-repairs.php",
+    "benchmark-repairs.json",
+    "analysis.php",
+    "analysis.json",
+    "pricing-report.md"
+  ]
+}

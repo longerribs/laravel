@@ -1,0 +1,20 @@
+{
+  "taskId": "TASK-2026-12-16-PROVIDER-429-FAILOVER",
+  "intent": "Fix the pre-existing gap found by the reviewer: Gemini HTTP 429 sets provider_rate_limited, but ModelRouter::isFailoverError() does not list provider_rate_limited, so a rate-limited Gemini response never fails over to NVIDIA.",
+  "state": "OPEN",
+  "createdAt": "2026-12-16T00:20:00+03:00",
+  "updatedAt": "2026-12-16T00:20:00+03:00",
+  "origin": {
+    "taskId": "TASK-2026-12-15-AI-FAILOVER",
+    "reviewFinding": "REVIEW-004"
+  },
+  "plan": [
+    "Add provider_rate_limited (or normalise the code) to ModelRouter::isFailoverError().",
+    "Add a test where Gemini returns 429 and assert ModelRouter reaches NVIDIA (3 requests, request 0 returns 429).",
+    "Re-run focused AI suites."
+  ],
+  "acceptanceCriteria": [
+    "A Gemini 429 produces an NVIDIA attempt and returns NVIDIA's answer.",
+    "A new test asserts the 429 -> NVIDIA failover path."
+  ]
+}
