@@ -319,10 +319,19 @@ class RouterController extends Controller
         $tenantId = $this->tenantId($request);
         abort_unless($router->tenant_id === $tenantId, 404);
 
-        $driver = $this->clientFactory->makeDriver($router);
-        $resources = $driver->getSystemResource();
-        $interfaces = $driver->getInterfaces();
-        $sessions = $driver->getActiveSessions();
+        if ($router->is_simulated) {
+            $driver = $this->clientFactory->makeDriver($router);
+            $interfaces = $driver->getInterfaces();
+            $sessions = $driver->getActiveSessions();
+        } else {
+            $telemetry = $router->telemetry_live ?? [];
+            $interfaces = $router->interfaces_config ?? [];
+            $sessions = [
+                'pppoe'   => [],
+                'hotspot' => [],
+                'total'   => (int) ($telemetry['total_sessions'] ?? 0),
+            ];
+        }
 
         $activeSubscribers = NetworkService::where('tenant_id', $tenantId)
             ->where('router_id', $router->id)

@@ -28,6 +28,9 @@ Gather the following if you are adding a **real** physical router:
 
 If you do not have a router yet, leave **Simulation Mode** on (it is the default). You can still build and test your full setup.
 
+> [!NOTE]
+> Real (non-simulated) routers are polled concurrently by the **Go RouterOS Fleet Poller** (`services/router-poller`) over the SSTP management tunnel (`8728`/`8729`), while RouterOS `.rsc` provisioning scripts also configure an authenticated 2-minute heartbeat fallback.
+
 ---
 
 ## Step-by-Step: Add Router Wizard

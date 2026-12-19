@@ -95,7 +95,7 @@ A perfect score of **100** means all four are working. If the score drops, open 
 
 ## Refreshing Data
 
-Click the **Refresh** button (circular arrow) in the top-right of the detail page to fetch the latest telemetry. The router sends automatic heartbeats every few minutes; a manual refresh is useful when you want an immediate update after making a change on the router.
+Click the **Refresh** button (circular arrow) in the top-right of the detail page to fetch the latest telemetry. Real routers are polled concurrently every 60 seconds by the **Go RouterOS Fleet Poller** (with authenticated `/api/routers/heartbeat` updates and automatic `unreachable` / `offline` detection when a probe fails), and the router detail page reads the persisted live telemetry without blocking on live socket calls.
 
 ---
 

@@ -38,7 +38,7 @@ Turn it off when:
 - You have completed your test and are ready to provision real hardware
 
 > [!NOTE]
-> You can change the simulation setting later by editing the router from its detail page → **Actions → Edit**.
+> You can change the simulation setting later by editing the router from its detail page → **Actions → Edit**. Simulated routers (`is_simulated = true`) are automatically excluded from live Go fleet polling (`GET /api/internal/routers/poll-targets`).
 
 ---
 

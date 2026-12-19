@@ -1,0 +1,16 @@
+[Unit]
+Description=AlphaConnect Go RouterOS Fleet Poller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alphaconnect
+EnvironmentFile=/home/alphaconnect/htdocs/alphaconnect.co.ke/services/router-poller/.env
+ExecStart=/usr/local/bin/alphaconnect-poller
+Restart=always
+RestartSec=5s
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

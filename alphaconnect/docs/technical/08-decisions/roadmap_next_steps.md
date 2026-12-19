@@ -894,3 +894,158 @@ These are safe to register once the function-calling layer exists. Risk tier gov
 - Role matrix enforced: R0/R1 any active member, R2 owner/admin, R3 owner/admin, R4 owner only.
 - Expired license and empty SMS wallet block execution at confirm time.
 - Tool results are audited and billing reconciles total provider tokens across the loop.
+
+## Go RouterOS Fleet Poller (2026-12-19)
+
+**Status:** initial implementation present; production-readiness, load
+validation and deployment/configuration parity remain open.
+
+This is a separate Go sidecar, not an official “Laravel Go” runtime and not
+Goravel. Goravel is a third-party Go framework inspired by Laravel and a
+separate application ecosystem. Laravel Octane's Go-written application
+servers run Laravel/PHP; they do not convert this repository to Go.
+
+The selected architecture is network transport and protocol fan-out in Go,
+with Laravel remaining authoritative for tenant, router and health domain
+state. The Go process must not receive unrestricted Laravel database
+credentials or become an independent source of truth.
+
+### Implemented components
+
+- Go module: [services/router-poller](../../../services/router-poller/)
+- Entrypoint: [main.go](../../../services/router-poller/cmd/poller/main.go)
+- Poll loop/concurrency: [pool.go](../../../services/router-poller/internal/poller/pool.go)
+- Laravel HTTP client: [client.go](../../../services/router-poller/internal/laravel/client.go)
+- RouterOS probe: [probe.go](../../../services/router-poller/internal/routeros/probe.go)
+- Configuration: [config.go](../../../services/router-poller/internal/config/config.go)
+- Example environment: [.env.example](../../../services/router-poller/.env.example)
+- systemd unit: [alphaconnect-poller.service](../../../deploy/systemd/alphaconnect-poller.service)
+
+The poller:
+
+1. fetches active, non-simulated RouterOS targets from Laravel;
+2. probes targets concurrently with bounded worker concurrency;
+3. collects system resources and active PPPoE/hotspot counts;
+4. POSTs normalized heartbeat payloads to Laravel;
+5. retries heartbeat POSTs once for transient I/O failures or 5xx responses;
+6. runs immediately, then on a configured interval.
+
+The Go process uses `ROUTEROS_POLLER_TOKEN`, Laravel base URL, poll interval,
+worker concurrency and dial/read/HTTP timeout settings. The systemd unit
+runs a Linux binary as the `alphaconnect` user and uses a `128M` memory limit.
+
+### Authentication changes
+
+[VerifyPollerToken.php](../../../app/Http/Middleware/VerifyPollerToken.php)
+requires a shared bearer token for internal poll-target discovery.
+[RouterProvisioningController.php](../../../app/Modules/Network/Controllers/RouterProvisioningController.php)
+implements two accepted heartbeat identities:
+
+- Go/sidecar identity: `Authorization: Bearer <ROUTEROS_POLLER_TOKEN>`;
+- RouterOS scheduler identity: `token` in the payload matching the router's
+  stored `tunnel_password`.
+
+Both poll-target discovery and heartbeat require authentication. Heartbeat
+payloads are validated and the router must exist before the health service
+updates telemetry.
+
+The Go client sends the shared bearer token to both poll-target discovery and
+heartbeat POSTs. Provisioned RouterOS scripts continue to support the
+router-specific scheduler heartbeat contract.
+
+### Laravel API and health boundaries
+
+The Laravel internal target endpoint is
+`GET /api/internal/routers/poll-targets`, protected by
+`VerifyPollerToken`. It returns non-simulated, non-disabled routers with a
+usable host and API credentials. Target credentials are intentionally returned
+only across this authenticated internal boundary.
+
+`POST /api/routers/heartbeat` accepts:
+
+- Go poller bearer authentication; or
+- a router scheduler token.
+
+Laravel remains responsible for payload validation, router lookup,
+heartbeat-to-health translation and persistence. The health service handles
+`ok`, `unreachable` and `auth_failed` probe states and updates the existing
+router health/telemetry fields.
+
+The implementation covers both sidecar-generated and RouterOS-scheduler
+telemetry. Laravel must not use the poller to bypass tenant/router/domain
+authorization or become a blind “write any router ID” endpoint.
+
+### Security and operational status
+
+Implemented:
+
+- shared poller bearer token required for target discovery;
+- heartbeat dual authentication;
+- unauthenticated heartbeat and target-discovery rejection;
+- RouterOS `count-only` live session probes;
+- bounded Go dial/read/HTTP contexts;
+- bounded heartbeat retry;
+- systemd restart policy and memory limit;
+- focused Laravel tests for target filtering, authentication and heartbeat
+  success/failure.
+
+Not yet verified or complete:
+
+- production `.env` contains the same strong shared token in Laravel and Go;
+- Laravel and Go system clocks/deployment hosts have a stable time and DNS
+  setup;
+- target credentials are encrypted/protected as required and
+  poll-target responses are network-restricted;
+- heartbeat and poll-target endpoints are protected from proxy exposure and
+  abuse/rate limiting as appropriate;
+- poller TLS, Laravel URL and reverse-proxy behavior are tested;
+- Go module tests/build and Laravel focused tests pass in the target
+  environment;
+- concurrency, timeout and poll interval are tuned from real router counts;
+- duplicate/out-of-order heartbeat behavior is tested under retries;
+- poller observability, health/metrics and alerting are deployed;
+- credentials and secrets have rotation procedures;
+- poll-target and heartbeat audit requirements are accepted;
+- direct poller database access is explicitly excluded.
+
+### Remaining architecture decisions
+
+- A poller shared bearer token is suitable as an initial single-service
+  secret, but a stronger per-poller identity or mTLS/rotation design may be
+  required for multiple deployments.
+- Poll-target inventory currently crosses the internal boundary with RouterOS
+  credentials. Confirm that this endpoint is reachable only by trusted
+  infrastructure and consider a signed/short-lived target contract.
+- The Go probe currently fetches counts and resources. Expanding to RouterOS
+  writes should require a separate authorization/operation contract.
+- Shadow mode should compare Go telemetry with the existing PHP/RouterOS
+  checks before relying on it as the health source.
+- The implementation does not yet establish that a Go sidecar is cheaper or
+  faster than Laravel for every deployment. Baseline poll wall time,
+  PHP-FPM saturation and failure/retry behavior before finalizing a rollout.
+
+### Other Go sidecar candidates
+
+The RouterOS poller is the implemented first sidecar. SMS callback ingress,
+RADIUS/CoA, captive-portal edge and CPU-heavy analytics/voucher work remain
+conditional candidates:
+
+- SMS callbacks: normalize/provider ingress only; Laravel retains wallet,
+  pricing and database authority.
+- RADIUS/CoA: evaluate for measured protocol throughput or latency needs.
+- Captive portal: evaluate for measured burst/load limits, not as an early
+  duplicate of Laravel authentication/payment/session rules.
+- Analytics/vouchers: remain in Laravel until SQL/index/batch profiling proves
+  a Go kernel is necessary.
+
+### Rollout checklist
+
+1. Set one strong `ROUTEROS_POLLER_TOKEN` in Laravel and Go `.env`.
+2. Build and test `router-poller` for the production OS/architecture.
+3. Restrict internal API routing to trusted poller hosts/network paths.
+4. Run Laravel and Go tests in deployment-like configuration.
+5. Deploy with Go target discovery/heartbeat disabled or shadowed initially.
+6. Compare Go and existing telemetry/health results.
+7. Enable scheduled polling and tune concurrency/timeouts.
+8. Add metrics/alerts and document restart, secret rotation and rollback.
+9. Reassess direct Laravel/Go traffic and later sidecar candidates.

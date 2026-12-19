@@ -87,18 +87,75 @@ class RouterProvisioningController extends Controller
     }
 
     /**
-     * Periodic telemetry heartbeat from RouterOS scheduler.
+     * Return active, non-simulated routers for the Go fleet poller.
+     */
+    public function pollTargets(): JsonResponse
+    {
+        $sslVerify = (bool) config('routeros.ssl_options.verify_peer', true);
+
+        $targets = Router::query()
+            ->where('is_simulated', false)
+            ->where('status', '!=', 'disabled')
+            ->get()
+            ->map(function (Router $router) use ($sslVerify): ?array {
+                $host = $router->tunnel_ip ?: ($router->management_ip ?: $router->hostname);
+                if (! $host || ! $router->api_username || ! $router->secret_key) {
+                    return null;
+                }
+
+                return [
+                    'id'         => $router->id,
+                    'host'       => $host,
+                    'port'       => (int) ($router->api_port ?: ($router->api_ssl ? 8729 : 8728)),
+                    'ssl'        => (bool) $router->api_ssl,
+                    'username'   => $router->api_username,
+                    'password'   => $router->secret_key,
+                    'ssl_verify' => $sslVerify,
+                ];
+            })
+            ->filter()
+            ->values();
+
+        return response()->json(['targets' => $targets]);
+    }
+
+    /**
+     * Periodic telemetry heartbeat from Go fleet poller or RouterOS scheduler.
      */
     public function heartbeat(Request $request): JsonResponse
     {
-        $routerId = (int) $request->input('router_id');
-        $router = Router::find($routerId);
+        $validated = $request->validate([
+            'router_id'      => ['required', 'integer'],
+            'token'          => ['nullable', 'string'],
+            'probe_status'   => ['nullable', 'string', 'in:ok,unreachable,auth_failed'],
+            'cpu_load'       => ['nullable', 'integer', 'min:0', 'max:100'],
+            'free_memory'    => ['nullable', 'integer', 'min:0'],
+            'total_memory'   => ['nullable', 'integer', 'min:0'],
+            'active_pppoe'   => ['nullable', 'integer', 'min:0'],
+            'active_hotspot' => ['nullable', 'integer', 'min:0'],
+            'uptime'         => ['nullable', 'string', 'max:100'],
+            'down_mbps'      => ['nullable', 'numeric', 'min:0'],
+            'up_mbps'        => ['nullable', 'numeric', 'min:0'],
+            'error'          => ['nullable', 'string', 'max:500'],
+        ]);
 
+        $router = Router::find((int) $validated['router_id']);
         if (! $router) {
             return response()->json(['error' => 'Router not found'], 404);
         }
 
-        $this->healthService->recordHeartbeat($router, $request->all());
+        $configuredPollerToken = (string) config('routeros.poller_token', '');
+        $bearerToken = (string) $request->bearerToken();
+        $isPollerAuth = $configuredPollerToken !== '' && $bearerToken !== '' && hash_equals($configuredPollerToken, $bearerToken);
+
+        $routerToken = (string) ($validated['token'] ?? '');
+        $isRouterAuth = $router->tunnel_password && $routerToken !== '' && hash_equals((string) $router->tunnel_password, $routerToken);
+
+        if (! $isPollerAuth && ! $isRouterAuth) {
+            return response()->json(['error' => 'Unauthorized heartbeat'], 401);
+        }
+
+        $this->healthService->recordHeartbeat($router, $validated);
 
         return response()->json(['success' => true]);
     }

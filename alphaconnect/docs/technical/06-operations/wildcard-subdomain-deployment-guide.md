@@ -233,6 +233,19 @@ php artisan queue:work --sleep=3 --tries=3 --max-time=3600
 > [!IMPORTANT]
 > Any queued job that queries `BelongsToTenant` models must accept `$tenantId` in its constructor and wrap `handle()` with `TenantContext::set($tenant)` and `finally { $context->clear(); }`.
 
+### 4. Go RouterOS Fleet Poller Sidecar (`services/router-poller`)
+
+For concurrent RouterOS telemetry polling without blocking PHP-FPM:
+
+1. Ensure `ROUTEROS_POLLER_TOKEN` is set in Laravel's `.env` and `services/router-poller/.env` (matching `LARAVEL_BASE_URL=http://127.0.0.1` on the same host, or `https://alphaconnect.co.ke` if running on a separate SSTP VPN host).
+2. Build the static Linux `amd64` binary:
+   ```bash
+   cd services/router-poller
+   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o /usr/local/bin/alphaconnect-poller ./cmd/poller
+   ```
+3. **Homelab (CloudPanel Ubuntu VM):** Install `deploy/systemd/alphaconnect-poller.service` (`User=alphaconnect`, `MemoryMax=128M`) and run `sudo systemctl enable --now alphaconnect-poller`.
+4. **DirectAdmin VPS (HostPinnacle):** Run via `systemd` (`User=<da_user>`) if root/sudo is available, or via an `flock`-guarded `crontab` `@reboot` wrapper.
+
 ---
 
 ## Verification Checklist

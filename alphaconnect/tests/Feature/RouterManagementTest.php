@@ -205,6 +205,8 @@ class RouterManagementTest extends TestCase
 
     public function test_heartbeat_updates_telemetry_and_health_score(): void
     {
+        config(['routeros.poller_token' => 'test-poller-secret']);
+
         $router = Router::create([
             'tenant_id'          => $this->tenantA->id,
             'name'               => 'HeartbeatRouter',
@@ -213,8 +215,9 @@ class RouterManagementTest extends TestCase
             'is_simulated'       => true,
         ]);
 
-        $response = $this->postJson(route('api.routers.heartbeat'), [
+        $response = $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
             'router_id'      => $router->id,
+            'probe_status'   => 'ok',
             'cpu_load'       => 15,
             'free_memory'    => 70000000,
             'active_hotspot' => 8,
@@ -229,5 +232,83 @@ class RouterManagementTest extends TestCase
         $this->assertEquals(100, $router->health_score);
         $this->assertEquals(15, $router->telemetry_live['cpu_load']);
         $this->assertEquals(8, $router->telemetry_live['active_hotspot']);
+    }
+
+    public function test_heartbeat_rejects_unauthenticated_requests(): void
+    {
+        config(['routeros.poller_token' => 'test-poller-secret']);
+
+        $router = Router::create([
+            'tenant_id' => $this->tenantA->id,
+            'name'      => 'UnauthRouter',
+            'status'    => 'offline',
+        ]);
+
+        $this->postJson(route('api.routers.heartbeat'), [
+            'router_id' => $router->id,
+            'cpu_load'  => 10,
+        ])->assertStatus(401);
+    }
+
+    public function test_poll_targets_requires_poller_token_and_excludes_simulated_and_disabled(): void
+    {
+        config(['routeros.poller_token' => 'test-poller-secret']);
+
+        $activeReal = Router::create([
+            'tenant_id'    => $this->tenantA->id,
+            'name'         => 'RealRouter',
+            'tunnel_ip'    => '10.16.6.10',
+            'api_username' => 'api_user',
+            'secret_key'   => 'super-secret',
+            'api_port'     => 8729,
+            'api_ssl'      => true,
+            'is_simulated' => false,
+            'status'       => 'online',
+        ]);
+
+        Router::create([
+            'tenant_id'    => $this->tenantA->id,
+            'name'         => 'SimRouter',
+            'tunnel_ip'    => '10.16.6.11',
+            'api_username' => 'api_user',
+            'secret_key'   => 'super-secret',
+            'is_simulated' => true,
+            'status'       => 'online',
+        ]);
+
+        $this->getJson(route('api.internal.routers.poll-targets'))->assertStatus(401);
+
+        $res = $this->withToken('test-poller-secret')->getJson(route('api.internal.routers.poll-targets'));
+        $res->assertStatus(200);
+        $ids = collect($res->json('targets'))->pluck('id')->all();
+        $this->assertContains($activeReal->id, $ids);
+        $this->assertCount(1, $ids);
+    }
+
+    public function test_heartbeat_records_unreachable_probe_failure(): void
+    {
+        config(['routeros.poller_token' => 'test-poller-secret']);
+
+        $router = Router::create([
+            'tenant_id'     => $this->tenantA->id,
+            'name'          => 'UnreachableRouter',
+            'status'        => 'online',
+            'sstp_status'   => 'connected',
+            'api_status'    => 'authenticated',
+            'radius_status' => 'active',
+            'health_score'  => 100,
+            'last_seen_at'  => Carbon::now()->subMinutes(10),
+        ]);
+
+        $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
+            'router_id'    => $router->id,
+            'probe_status' => 'unreachable',
+            'error'        => 'dial tcp 10.16.6.10:8729: i/o timeout',
+        ])->assertStatus(200);
+
+        $router->refresh();
+        $this->assertEquals('unreachable', $router->api_status);
+        $this->assertEquals('offline', $router->status);
+        $this->assertLessThan(100, $router->health_score);
     }
 }

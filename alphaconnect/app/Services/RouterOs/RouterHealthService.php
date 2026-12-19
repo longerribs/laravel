@@ -71,24 +71,50 @@ class RouterHealthService
      */
     public function recordHeartbeat(Router $router, array $payload): void
     {
-        $cpu = $payload['cpu_load'] ?? (rand(8, 22));
-        $freeMem = $payload['free_memory'] ?? (73 * 1024 * 1024);
-        $totalMem = 128 * 1024 * 1024;
-        $activePppoe = $payload['active_pppoe'] ?? 0;
-        $activeHotspot = $payload['active_hotspot'] ?? 7;
-        $uptime = $payload['uptime'] ?? '1d 3h';
+        $probeStatus = $payload['probe_status'] ?? 'ok';
+
+        if ($probeStatus !== 'ok') {
+            $apiStatus = $probeStatus === 'auth_failed' ? 'error' : 'unreachable';
+            $router->api_status = $apiStatus;
+            $eval = $this->evaluateHealth($router);
+
+            $router->update([
+                'api_status'   => $apiStatus,
+                'health_score' => $eval['health_score'],
+                'status'       => $router->status === 'disabled' ? 'disabled' : ($eval['heartbeat_recent'] ? 'online' : 'offline'),
+            ]);
+
+            RouterEvent::create([
+                'tenant_id'  => $router->tenant_id,
+                'router_id'  => $router->id,
+                'event_type' => 'probe_failed',
+                'severity'   => 'warning',
+                'message'    => "RouterOS poller probe failed ({$probeStatus}): " . ($payload['error'] ?? 'connection failed'),
+            ]);
+
+            return;
+        }
+
+        $totalMem = (int) ($payload['total_memory'] ?? (128 * 1024 * 1024));
+        $freeMem = (int) ($payload['free_memory'] ?? ($router->is_simulated ? 73 * 1024 * 1024 : 0));
+        $memPct = $totalMem > 0 ? round((($totalMem - $freeMem) / $totalMem) * 100, 1) : 0.0;
+
+        $cpu = $payload['cpu_load'] ?? ($router->is_simulated ? rand(8, 22) : 0);
+        $activePppoe = (int) ($payload['active_pppoe'] ?? 0);
+        $activeHotspot = (int) ($payload['active_hotspot'] ?? ($router->is_simulated ? 7 : 0));
+        $uptime = $payload['uptime'] ?? ($router->is_simulated ? '1d 3h' : 'unknown');
 
         $telemetry = [
             'cpu_load'          => (int) $cpu,
-            'free_memory'       => (int) $freeMem,
+            'free_memory'       => $freeMem,
             'total_memory'      => $totalMem,
-            'memory_used_pct'   => round((($totalMem - $freeMem) / $totalMem) * 100, 1),
-            'active_pppoe'      => (int) $activePppoe,
-            'active_hotspot'    => (int) $activeHotspot,
-            'total_sessions'    => (int) ($activePppoe + $activeHotspot),
+            'memory_used_pct'   => $memPct,
+            'active_pppoe'      => $activePppoe,
+            'active_hotspot'    => $activeHotspot,
+            'total_sessions'    => $activePppoe + $activeHotspot,
             'uptime'            => $uptime,
-            'down_mbps'         => (float) ($payload['down_mbps'] ?? 3.1),
-            'up_mbps'           => (float) ($payload['up_mbps'] ?? 0.2),
+            'down_mbps'         => (float) ($payload['down_mbps'] ?? ($router->is_simulated ? 3.1 : 0.0)),
+            'up_mbps'           => (float) ($payload['up_mbps'] ?? ($router->is_simulated ? 0.2 : 0.0)),
             'recorded_at'       => Carbon::now()->toIso8601String(),
         ];
 

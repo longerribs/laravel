@@ -119,3 +119,11 @@ Route::prefix('routers')->group(function () {
     Route::post('/provision/callback', [\App\Modules\Network\Controllers\RouterProvisioningController::class, 'callback'])->name('api.routers.provision.callback');
     Route::post('/heartbeat', [\App\Modules\Network\Controllers\RouterProvisioningController::class, 'heartbeat'])->name('api.routers.heartbeat');
 });
+
+// ─── Internal Go Poller Discovery ──────────────────────────────
+Route::prefix('internal/routers')
+    ->middleware([\App\Http\Middleware\VerifyPollerToken::class])
+    ->group(function () {
+        Route::get('/poll-targets', [\App\Modules\Network\Controllers\RouterProvisioningController::class, 'pollTargets'])
+            ->name('api.internal.routers.poll-targets');
+    });

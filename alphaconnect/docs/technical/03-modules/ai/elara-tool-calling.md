@@ -25,6 +25,29 @@ The model only selects a tool. Application code remains responsible for
 authorization, tenant isolation, argument validation, execution, auditing,
 and write confirmation.
 
+### Runtime overview
+
+```mermaid
+flowchart LR
+  C[Authenticated chat request] --> AC[AIController]
+  AC --> CS[AIChatService]
+  CS -->|tools active and declarations remain| AL[AgentLoop]
+  CS -->|normal chat| P[Provider]
+  AL --> MR[ModelRouter]
+  MR --> GP[GeminiProvider]
+  MR --> NP[NvidiaProvider]
+  AL --> TR[ToolRegistry]
+  TR --> TRUN[ToolRunner]
+  TRUN --> RT[Read tool]
+  TRUN --> WT[Write proposal]
+  RT --> DOM[Tenant-scoped domain services]
+  WT --> ACT[AiToolAction proposed]
+  DOM --> PS[PayloadShaper]
+  PS --> AL
+  ACT --> UI[Frontend action confirmation]
+  AL --> AC
+```
+
 ## Main Components
 
 | Component | Responsibility |
@@ -234,6 +257,45 @@ For streamed chat, planning calls are not streamed. Only the final answer uses
 `streamContents()`. The controller emits tool-start events before execution,
 then emits answer tokens.
 
+### Agent-loop sequence
+
+```mermaid
+sequenceDiagram
+  participant UI as Chat UI
+  participant C as AIController
+  participant CS as AIChatService
+  participant AL as AgentLoop
+  participant R as ModelRouter
+  participant REG as ToolRegistry
+  participant RUN as ToolRunner
+
+  UI->>C: chat message
+  C->>C: authenticate, resolve tenant/membership, reserve usage
+  C->>CS: replyWithTools or streamReplyWithTools
+  CS->>AL: run(ctx, message, docs, stream)
+  AL->>REG: declarationsFor(ctx)
+  REG-->>AL: context-filtered declarations
+  AL->>R: provider call with tools and system instruction
+  R-->>AL: text or function calls
+  alt Function calls
+    AL->>RUN: executeAll(calls, context, deadline)
+    RUN->>RUN: eligibility, argument validation, budgets
+    RUN-->>AL: normalized ToolResults
+    AL->>AL: append model content and function responses
+    AL->>R: next provider turn
+    R-->>AL: text or more function calls
+  else Final text
+    AL-->>CS: AgentResult
+  end
+  CS-->>C: controller result/usage
+  C->>C: persist, finalize usage/billing
+  C-->>UI: answer/tool events
+```
+
+Planning provider calls are bounded by configured rounds/calls/deadline and
+tool call budgets. Planning calls are not streamed. For streamed requests,
+only the final answer call uses the provider's streaming interface.
+
 ## Tool Registry and Filtering
 
 `ToolRegistry` currently registers 38 tools.
@@ -385,6 +447,25 @@ For `revenue_report`:
 ## Write Tool Proposal Flow
 
 Write tools use a separate proposal/confirm/execute lifecycle.
+
+```mermaid
+flowchart TD
+  M[Model requests write tool] --> R[ToolRegistry/ToolRunner]
+  R --> V[Validate arguments and context]
+  V -->|invalid/denied| X[Failure ToolResult/audit]
+  V -->|valid| P[WriteTool::propose]
+  P --> A[AiToolAction proposed]
+  A --> F[Frontend or API confirmation]
+  F -->|cancel| C[AiToolAction cancelled]
+  F -->|confirm| AC[AIActionController]
+  AC --> T{Tenant, user, role, expiry, tool, typed confirmation}
+  T -->|reject| X2[403/404/409/410 result]
+  T -->|claim proposed to confirmed| CL[Atomic single-use claim]
+  CL --> E[Fresh ToolContext and stored payload]
+  E --> W[WriteTool::execute with stored idempotency key]
+  W -->|success| EX[AiToolAction executed]
+  W -->|failure| FA[AiToolAction failed]
+```
 
 ### 1. Proposal
 
