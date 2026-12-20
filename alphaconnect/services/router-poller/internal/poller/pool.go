@@ -14,7 +14,12 @@ import (
 func RunOnce(ctx context.Context, cfg config.Config, client *laravel.Client, log *slog.Logger) {
 	targets, err := client.FetchTargets(ctx)
 	if err != nil {
-		log.Error("failed to fetch poll targets", "err", err)
+		if ctx.Err() == nil {
+			log.Error("failed to fetch poll targets", "err", err)
+		}
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	if len(targets) == 0 {
@@ -43,15 +48,23 @@ func RunOnce(ctx context.Context, cfg config.Config, client *laravel.Client, log
 					return
 				}
 				payload := routeros.ProbeTarget(ctx, t, cfg.DialTimeout, cfg.ReadTimeout)
-				postCtx, cancel := context.WithTimeout(context.Background(), cfg.HTTPTimeout)
+				if ctx.Err() != nil {
+					return
+				}
+				postCtx, cancel := context.WithTimeout(ctx, cfg.HTTPTimeout)
 				if err := client.PostHeartbeat(postCtx, payload); err != nil {
-					log.Warn("failed to post heartbeat", "router_id", t.ID, "err", err)
+					if ctx.Err() == nil {
+						log.Warn("failed to post heartbeat", "router_id", t.ID, "err", err)
+					}
 				}
 				cancel()
 			}
 		}()
 	}
 	wg.Wait()
+	if ctx.Err() != nil {
+		return
+	}
 	log.Info("poll cycle complete", "targets", len(targets), "workers", workers)
 }
 

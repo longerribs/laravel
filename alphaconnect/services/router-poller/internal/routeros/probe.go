@@ -15,8 +15,10 @@ import (
 
 func ProbeTarget(ctx context.Context, t laravel.Target, dialTimeout, readTimeout time.Duration) laravel.HeartbeatPayload {
 	addr := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
-	probeCtx, cancel := context.WithTimeout(ctx, dialTimeout+readTimeout)
-	defer cancel()
+	dialCtx, cancelDial := context.WithTimeout(ctx, dialTimeout)
+	defer cancelDial()
+	probeCtx, cancelProbe := context.WithTimeout(ctx, readTimeout)
+	defer cancelProbe()
 
 	var client *ros.Client
 	var err error
@@ -25,9 +27,9 @@ func ProbeTarget(ctx context.Context, t laravel.Target, dialTimeout, readTimeout
 		tlsCfg := &tls.Config{
 			InsecureSkipVerify: !t.SSLVerify,
 		}
-		client, err = ros.DialTLSTimeout(addr, t.Username, t.Password, tlsCfg, dialTimeout)
+		client, err = ros.DialTLSContext(dialCtx, addr, t.Username, t.Password, tlsCfg)
 	} else {
-		client, err = ros.DialTimeout(addr, t.Username, t.Password, dialTimeout)
+		client, err = ros.DialContext(dialCtx, addr, t.Username, t.Password)
 	}
 
 	if err != nil {
@@ -66,10 +68,24 @@ func ProbeTarget(ctx context.Context, t laravel.Target, dialTimeout, readTimeout
 	}
 
 	if pppReply, err := client.RunContext(probeCtx, "/ppp/active/print", "=count-only="); err == nil {
-		payload.ActivePPPoE = parseCount(pppReply)
+		if count, ok := parseCount(pppReply); ok {
+			payload.ActivePPPoE = intPtr(count)
+			payload.ActivePPPoEAvail = boolPtr(true)
+		} else {
+			payload.ActivePPPoEAvail = boolPtr(false)
+		}
+	} else {
+		payload.ActivePPPoEAvail = boolPtr(false)
 	}
 	if hsReply, err := client.RunContext(probeCtx, "/ip/hotspot/active/print", "=count-only="); err == nil {
-		payload.ActiveHotspot = parseCount(hsReply)
+		if count, ok := parseCount(hsReply); ok {
+			payload.ActiveHotspot = intPtr(count)
+			payload.ActiveHotspotAvail = boolPtr(true)
+		} else {
+			payload.ActiveHotspotAvail = boolPtr(false)
+		}
+	} else {
+		payload.ActiveHotspotAvail = boolPtr(false)
 	}
 
 	return payload
@@ -85,9 +101,20 @@ func parseInt64(s string) int64 {
 	return n
 }
 
-func parseCount(r *ros.Reply) int {
+func parseCount(r *ros.Reply) (int, bool) {
 	if r == nil || r.Done == nil {
-		return 0
+		return 0, false
 	}
-	return parseInt(r.Done.Map["ret"])
+	value, ok := r.Done.Map["ret"]
+	if !ok {
+		return 0, false
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || count < 0 {
+		return 0, false
+	}
+	return count, true
 }
+
+func intPtr(value int) *int    { return &value }
+func boolPtr(value bool) *bool { return &value }

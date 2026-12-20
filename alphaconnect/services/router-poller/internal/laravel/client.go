@@ -22,17 +22,19 @@ type Target struct {
 }
 
 type HeartbeatPayload struct {
-	RouterID      int64   `json:"router_id"`
-	ProbeStatus   string  `json:"probe_status"`
-	CPULoad       int     `json:"cpu_load,omitempty"`
-	FreeMemory    int64   `json:"free_memory,omitempty"`
-	TotalMemory   int64   `json:"total_memory,omitempty"`
-	ActivePPPoE   int     `json:"active_pppoe,omitempty"`
-	ActiveHotspot int     `json:"active_hotspot,omitempty"`
-	Uptime        string  `json:"uptime,omitempty"`
-	DownMbps      float64 `json:"down_mbps,omitempty"`
-	UpMbps        float64 `json:"up_mbps,omitempty"`
-	Error         string  `json:"error,omitempty"`
+	RouterID           int64   `json:"router_id"`
+	ProbeStatus        string  `json:"probe_status"`
+	CPULoad            int     `json:"cpu_load,omitempty"`
+	FreeMemory         int64   `json:"free_memory,omitempty"`
+	TotalMemory        int64   `json:"total_memory,omitempty"`
+	ActivePPPoE        *int    `json:"active_pppoe,omitempty"`
+	ActivePPPoEAvail   *bool   `json:"active_pppoe_available,omitempty"`
+	ActiveHotspot      *int    `json:"active_hotspot,omitempty"`
+	ActiveHotspotAvail *bool   `json:"active_hotspot_available,omitempty"`
+	Uptime             string  `json:"uptime,omitempty"`
+	DownMbps           float64 `json:"down_mbps,omitempty"`
+	UpMbps             float64 `json:"up_mbps,omitempty"`
+	Error              string  `json:"error,omitempty"`
 }
 
 type Client struct {
@@ -87,6 +89,9 @@ func (c *Client) PostHeartbeat(ctx context.Context, payload HeartbeatPayload) er
 
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/routers/heartbeat", bytes.NewReader(body))
 		if err != nil {
 			return err
@@ -97,6 +102,9 @@ func (c *Client) PostHeartbeat(ctx context.Context, payload HeartbeatPayload) er
 
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			lastErr = err
 			continue
 		}

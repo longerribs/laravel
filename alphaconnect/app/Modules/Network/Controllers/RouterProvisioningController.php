@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class RouterProvisioningController extends Controller
 {
@@ -125,19 +126,47 @@ class RouterProvisioningController extends Controller
     public function heartbeat(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'router_id'      => ['required', 'integer'],
-            'token'          => ['nullable', 'string'],
-            'probe_status'   => ['nullable', 'string', 'in:ok,unreachable,auth_failed'],
-            'cpu_load'       => ['nullable', 'integer', 'min:0', 'max:100'],
-            'free_memory'    => ['nullable', 'integer', 'min:0'],
-            'total_memory'   => ['nullable', 'integer', 'min:0'],
-            'active_pppoe'   => ['nullable', 'integer', 'min:0'],
-            'active_hotspot' => ['nullable', 'integer', 'min:0'],
-            'uptime'         => ['nullable', 'string', 'max:100'],
-            'down_mbps'      => ['nullable', 'numeric', 'min:0'],
-            'up_mbps'        => ['nullable', 'numeric', 'min:0'],
-            'error'          => ['nullable', 'string', 'max:500'],
+            'router_id'              => ['required', 'integer', 'exists:routers,id'],
+            'token'                  => ['nullable', 'string', 'max:512'],
+            'probe_status'           => ['required', 'string', 'in:ok,unreachable,auth_failed'],
+            'cpu_load'               => ['nullable', 'integer', 'min:0', 'max:100'],
+            'free_memory'            => ['nullable', 'integer', 'min:0', 'max:9223372036854775807'],
+            'total_memory'           => ['nullable', 'integer', 'min:0', 'max:9223372036854775807'],
+            'active_pppoe'           => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'active_pppoe_available' => ['nullable', 'boolean'],
+            'active_hotspot'         => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'active_hotspot_available' => ['nullable', 'boolean'],
+            'uptime'                 => ['nullable', 'string', 'max:100'],
+            'down_mbps'              => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            'up_mbps'                => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            'error'                  => ['nullable', 'string', 'max:500'],
         ]);
+
+        $probeStatus = $validated['probe_status'];
+        $countFields = ['active_pppoe', 'active_pppoe_available', 'active_hotspot', 'active_hotspot_available'];
+        if ($probeStatus !== 'ok') {
+            foreach ($countFields as $field) {
+                if (array_key_exists($field, $validated) && $validated[$field] !== null) {
+                    throw ValidationException::withMessages([$field => 'Count fields may only be reported for successful probes.']);
+                }
+            }
+        } else {
+            foreach (['active_pppoe', 'active_hotspot'] as $countField) {
+                $availabilityField = $countField.'_available';
+                $hasCount = array_key_exists($countField, $validated) && $validated[$countField] !== null;
+                $hasAvailability = array_key_exists($availabilityField, $validated) && $validated[$availabilityField] !== null;
+
+                if ($hasCount && ! $hasAvailability) {
+                    throw ValidationException::withMessages([$availabilityField => 'Availability is required when a count is reported.']);
+                }
+                if ($hasAvailability && $validated[$availabilityField] && ! $hasCount) {
+                    throw ValidationException::withMessages([$countField => 'Count is required when it is reported as available.']);
+                }
+                if ($hasAvailability && ! $validated[$availabilityField] && $hasCount) {
+                    throw ValidationException::withMessages([$countField => 'Count must be omitted when it is reported as unavailable.']);
+                }
+            }
+        }
 
         $router = Router::find((int) $validated['router_id']);
         if (! $router) {

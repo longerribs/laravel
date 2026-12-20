@@ -71,17 +71,17 @@ class RouterHealthService
      */
     public function recordHeartbeat(Router $router, array $payload): void
     {
-        $probeStatus = $payload['probe_status'] ?? 'ok';
+        $probeStatus = $payload['probe_status'];
 
         if ($probeStatus !== 'ok') {
-            $apiStatus = $probeStatus === 'auth_failed' ? 'error' : 'unreachable';
+            $apiStatus = 'unreachable';
             $router->api_status = $apiStatus;
             $eval = $this->evaluateHealth($router);
 
             $router->update([
                 'api_status'   => $apiStatus,
                 'health_score' => $eval['health_score'],
-                'status'       => $router->status === 'disabled' ? 'disabled' : ($eval['heartbeat_recent'] ? 'online' : 'offline'),
+                'status'       => $router->status === 'disabled' ? 'disabled' : 'offline',
             ]);
 
             RouterEvent::create([
@@ -95,37 +95,69 @@ class RouterHealthService
             return;
         }
 
-        $totalMem = (int) ($payload['total_memory'] ?? (128 * 1024 * 1024));
-        $freeMem = (int) ($payload['free_memory'] ?? ($router->is_simulated ? 73 * 1024 * 1024 : 0));
-        $memPct = $totalMem > 0 ? round((($totalMem - $freeMem) / $totalMem) * 100, 1) : 0.0;
+        if ($router->is_simulated) {
+            $totalMem = (int) ($payload['total_memory'] ?? (128 * 1024 * 1024));
+            $freeMem = (int) ($payload['free_memory'] ?? (73 * 1024 * 1024));
+            $activePppoe = (int) ($payload['active_pppoe'] ?? 0);
+            $activeHotspot = (int) ($payload['active_hotspot'] ?? 7);
+            $telemetry = [
+                'cpu_load'        => (int) ($payload['cpu_load'] ?? rand(8, 22)),
+                'free_memory'     => $freeMem,
+                'total_memory'    => $totalMem,
+                'memory_used_pct' => $totalMem > 0 ? round((($totalMem - $freeMem) / $totalMem) * 100, 1) : 0.0,
+                'active_pppoe'    => $activePppoe,
+                'active_hotspot'  => $activeHotspot,
+                'total_sessions'  => $activePppoe + $activeHotspot,
+                'uptime'          => $payload['uptime'] ?? '1d 3h',
+                'down_mbps'       => (float) ($payload['down_mbps'] ?? 3.1),
+                'up_mbps'         => (float) ($payload['up_mbps'] ?? 0.2),
+                'recorded_at'     => Carbon::now()->toIso8601String(),
+            ];
+            $router->update([
+                'telemetry_live' => $telemetry,
+                'last_seen_at'   => Carbon::now(),
+                'status'         => 'online',
+                'sstp_status'    => 'connected',
+                'api_status'     => 'authenticated',
+                'radius_status'  => 'active',
+                'health_score'   => 100,
+            ]);
+            return;
+        }
 
-        $cpu = $payload['cpu_load'] ?? ($router->is_simulated ? rand(8, 22) : 0);
-        $activePppoe = (int) ($payload['active_pppoe'] ?? 0);
-        $activeHotspot = (int) ($payload['active_hotspot'] ?? ($router->is_simulated ? 7 : 0));
-        $uptime = $payload['uptime'] ?? ($router->is_simulated ? '1d 3h' : 'unknown');
+        $telemetry = [];
+        foreach (['cpu_load', 'free_memory', 'total_memory', 'uptime', 'down_mbps', 'up_mbps'] as $key) {
+            if (array_key_exists($key, $payload) && $payload[$key] !== null) {
+                $telemetry[$key] = $payload[$key];
+            }
+        }
+        foreach (['active_pppoe', 'active_hotspot'] as $key) {
+            if (array_key_exists($key, $payload) && $payload[$key] !== null) {
+                $telemetry[$key] = $payload[$key];
+            }
+        }
+        foreach (['active_pppoe_available', 'active_hotspot_available'] as $key) {
+            if (array_key_exists($key, $payload) && $payload[$key] !== null) {
+                $telemetry[$key] = (bool) $payload[$key];
+            }
+        }
+        if (isset($payload['total_memory'], $payload['free_memory']) && (int) $payload['total_memory'] > 0) {
+            $telemetry['memory_used_pct'] = round((((int) $payload['total_memory'] - (int) $payload['free_memory']) / (int) $payload['total_memory']) * 100, 1);
+        }
+        if (array_key_exists('active_pppoe', $payload) && array_key_exists('active_hotspot', $payload)) {
+            $telemetry['total_sessions'] = (int) $payload['active_pppoe'] + (int) $payload['active_hotspot'];
+        }
+        $telemetry['recorded_at'] = Carbon::now()->toIso8601String();
 
-        $telemetry = [
-            'cpu_load'          => (int) $cpu,
-            'free_memory'       => $freeMem,
-            'total_memory'      => $totalMem,
-            'memory_used_pct'   => $memPct,
-            'active_pppoe'      => $activePppoe,
-            'active_hotspot'    => $activeHotspot,
-            'total_sessions'    => $activePppoe + $activeHotspot,
-            'uptime'            => $uptime,
-            'down_mbps'         => (float) ($payload['down_mbps'] ?? ($router->is_simulated ? 3.1 : 0.0)),
-            'up_mbps'           => (float) ($payload['up_mbps'] ?? ($router->is_simulated ? 0.2 : 0.0)),
-            'recorded_at'       => Carbon::now()->toIso8601String(),
-        ];
-
+        $router->api_status = 'authenticated';
+        $router->last_seen_at = Carbon::now();
+        $eval = $this->evaluateHealth($router);
         $router->update([
             'telemetry_live' => $telemetry,
             'last_seen_at'   => Carbon::now(),
-            'status'         => 'online',
-            'sstp_status'    => 'connected',
             'api_status'     => 'authenticated',
-            'radius_status'  => 'active',
-            'health_score'   => 100,
+            'health_score'   => $eval['health_score'],
+            'status'         => $router->status === 'disabled' ? 'disabled' : $eval['status'],
         ]);
     }
 }

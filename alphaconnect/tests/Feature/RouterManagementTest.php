@@ -73,10 +73,8 @@ class RouterManagementTest extends TestCase
             'status' => 'active',
         ]);
 
-        // Clean up test routers
-        Router::whereIn('name', [
-            'Alpha1', 'BetaRouter', 'NewMoloNode', 'DownloadTestRouter', 'SimTestRouter', 'HeartbeatRouter'
-        ])->delete();
+        // This test file is run against a persistent test database, so isolate router fixtures.
+        Router::query()->delete();
     }
 
     public function test_tenant_can_list_routers_with_summary_counts(): void
@@ -221,6 +219,7 @@ class RouterManagementTest extends TestCase
             'cpu_load'       => 15,
             'free_memory'    => 70000000,
             'active_hotspot' => 8,
+            'active_hotspot_available' => true,
             'uptime'         => '2d 1h',
         ]);
 
@@ -245,9 +244,57 @@ class RouterManagementTest extends TestCase
         ]);
 
         $this->postJson(route('api.routers.heartbeat'), [
-            'router_id' => $router->id,
-            'cpu_load'  => 10,
+            'router_id'    => $router->id,
+            'probe_status' => 'ok',
+            'cpu_load'     => 10,
         ])->assertStatus(401);
+    }
+
+    public function test_heartbeat_requires_probe_status(): void
+    {
+        config(['routeros.poller_token' => 'test-poller-secret']);
+
+        $router = Router::create([
+            'tenant_id' => $this->tenantA->id,
+            'name'      => 'MissingProbeStatusRouter',
+        ]);
+
+        $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
+            'router_id' => $router->id,
+        ])->assertStatus(422);
+
+        $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
+            'router_id'    => $router->id,
+            'probe_status' => null,
+        ])->assertStatus(422);
+    }
+
+    public function test_real_router_success_does_not_infer_sstp_or_radius(): void
+    {
+        config(['routeros.poller_token' => 'test-poller-secret']);
+
+        $router = Router::create([
+            'tenant_id'     => $this->tenantA->id,
+            'name'          => 'RealHeartbeatRouter',
+            'status'        => 'offline',
+            'is_simulated'  => false,
+            'sstp_status'   => 'disconnected',
+            'radius_status' => 'pending',
+        ]);
+
+        $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
+            'router_id'    => $router->id,
+            'probe_status' => 'ok',
+            'cpu_load'     => 12,
+        ])->assertStatus(200);
+
+        $router->refresh();
+        $this->assertEquals('authenticated', $router->api_status);
+        $this->assertEquals('disconnected', $router->sstp_status);
+        $this->assertEquals('pending', $router->radius_status);
+        $this->assertEquals('online', $router->status);
+        $this->assertArrayNotHasKey('active_pppoe', $router->telemetry_live);
+        $this->assertEquals(12, $router->telemetry_live['cpu_load']);
     }
 
     public function test_poll_targets_requires_poller_token_and_excludes_simulated_and_disabled(): void
@@ -310,5 +357,34 @@ class RouterManagementTest extends TestCase
         $this->assertEquals('unreachable', $router->api_status);
         $this->assertEquals('offline', $router->status);
         $this->assertLessThan(100, $router->health_score);
+    }
+
+    public function test_heartbeat_enforces_count_availability_rules(): void
+    {
+        config(['routeros.poller_token' => 'test-poller-secret']);
+
+        $router = Router::create([
+            'tenant_id' => $this->tenantA->id,
+            'name'      => 'CountRulesRouter',
+        ]);
+
+        $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
+            'router_id'    => $router->id,
+            'probe_status' => 'unreachable',
+            'active_pppoe' => 3,
+        ])->assertStatus(422);
+
+        $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
+            'router_id'               => $router->id,
+            'probe_status'            => 'ok',
+            'active_pppoe'            => 3,
+            'active_pppoe_available' => false,
+        ])->assertStatus(422);
+
+        $this->withToken('test-poller-secret')->postJson(route('api.routers.heartbeat'), [
+            'router_id'               => $router->id,
+            'probe_status'            => 'ok',
+            'active_pppoe_available' => false,
+        ])->assertStatus(200);
     }
 }
