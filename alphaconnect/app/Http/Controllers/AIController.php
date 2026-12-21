@@ -10,6 +10,7 @@ use App\Services\AI\AIChatService;
 use App\Services\AI\AiMeteredBillingService;
 use App\Services\AI\Tools\ToolContext;
 use App\Services\AI\Tools\ToolRegistry;
+use App\Services\Settings\SettingsAuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,8 +24,7 @@ class AIController extends Controller
         Request $request,
         AIChatService $aiChatService,
         AiMeteredBillingService $billingService
-    ): JsonResponse
-    {
+    ): JsonResponse {
         $data = $request->validate([
             'context' => ['nullable', 'string', 'max:200'],
         ]);
@@ -83,17 +83,20 @@ class AIController extends Controller
     public function billingStatus(Request $request, AiMeteredBillingService $billingService): JsonResponse
     {
         $tenant = $this->resolveTenant($request);
-        if (!$tenant) {
+        if (! $tenant) {
             return response()->json(['message' => 'No active tenant found.'], 404);
         }
 
         return response()->json($billingService->getBillingStatus($tenant));
     }
 
-    public function updateTenantSettings(Request $request, AiMeteredBillingService $billingService): JsonResponse
-    {
+    public function updateTenantSettings(
+        Request $request,
+        AiMeteredBillingService $billingService,
+        SettingsAuditService $auditService,
+    ): JsonResponse {
         $tenant = $this->resolveTenant($request);
-        if (!$tenant) {
+        if (! $tenant) {
             return response()->json(['message' => 'No active tenant found.'], 404);
         }
 
@@ -114,7 +117,21 @@ class AIController extends Controller
             'ai_metered_billing_enabled' => ['nullable', 'boolean'],
         ]);
 
-        $tenant->update(array_filter($validated, fn($val) => $val !== null));
+        $auditFields = [
+            'ai_monthly_budget_ceiling_kes',
+            'ai_free_tier_credits',
+            'ai_metered_billing_enabled',
+        ];
+        $before = $tenant->only($auditFields);
+        $tenant->update(array_filter($validated, fn ($val) => $val !== null));
+        $auditService->record(
+            $request,
+            $tenant->id,
+            'elara_settings',
+            'update',
+            $before,
+            $tenant->fresh()->only($auditFields),
+        );
 
         return response()->json([
             'success' => true,
@@ -152,7 +169,7 @@ class AIController extends Controller
         }
 
         $conversation = $this->resolveConversation($user, $tenant, $data['conversation_id'] ?? null);
-        if (!$conversation) {
+        if (! $conversation) {
             $billingService->release($reservation);
 
             return response()->json(['message' => 'Conversation not found.'], 404);
@@ -283,7 +300,7 @@ class AIController extends Controller
         }
 
         $conversation = $this->resolveConversation($user, $tenant, $data['conversation_id'] ?? null);
-        if (!$conversation) {
+        if (! $conversation) {
             $billingService->release($reservation);
 
             return response()->json(['message' => 'Conversation not found.'], 404);
@@ -303,8 +320,8 @@ class AIController extends Controller
 
         return response()->stream(function () use ($conversation, $messageText, $aiChatService, $tenant, $billingService, $reservation, $toolContext, $useTools): void {
             $emit = static function (string $event, array $data): void {
-                echo 'event: ' . $event . "\n";
-                echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n\n";
+                echo 'event: '.$event."\n";
+                echo 'data: '.json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)."\n\n";
                 if (ob_get_level() > 0) {
                     ob_flush();
                 }
@@ -479,7 +496,7 @@ class AIController extends Controller
 
     private function resolveConversation($user, Tenant $tenant, ?int $conversationId): ?AiConversation
     {
-        if (!empty($conversationId)) {
+        if (! empty($conversationId)) {
             return AiConversation::where('id', $conversationId)
                 ->where('user_id', $user->id)
                 ->where('tenant_id', $tenant->id)

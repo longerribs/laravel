@@ -64,7 +64,9 @@ Route::middleware([
 ])->group(function () {
     Route::get('ai/conversations', [AIConversationController::class, 'index'])->name('ai.conversations.index');
     Route::get('ai/billing-status', [AIController::class, 'billingStatus'])->name('ai.billing.status');
-    Route::patch('ai/tenant-settings', [AIController::class, 'updateTenantSettings'])->name('ai.tenant.settings');
+    Route::patch('ai/tenant-settings', [AIController::class, 'updateTenantSettings'])
+        ->middleware('settings.access:owner,admin')
+        ->name('ai.tenant.settings');
     Route::get('ai/suggestions', [AIController::class, 'suggestions'])->middleware('throttle:ai-suggestions')->name('ai.suggestions');
     Route::middleware('throttle:ai-chat')->group(function () {
         Route::post('ai/chat/stream', [AIController::class, 'stream'])->name('ai.chat.stream');
@@ -89,10 +91,16 @@ Route::prefix('outreach')->middleware([
     Route::get('/history', [SmsApiController::class, 'history'])->name('api.outreach.history');
     Route::post('/topup', [SmsApiController::class, 'topup'])->middleware('throttle:10,1')->name('api.outreach.topup');
     Route::get('/topup/status', [SmsApiController::class, 'topupStatus'])->name('api.outreach.topup.status');
-    Route::post('/settings', [SmsApiController::class, 'updateSettings'])->name('api.outreach.settings.update');
-    Route::post('/api-key', [SmsApiController::class, 'saveApiKey'])->name('api.outreach.apikey.save');
-    Route::post('/api-key/regenerate', [SmsApiController::class, 'regenerateApiKey'])->name('api.outreach.apikey.regenerate');
-    Route::post('/provider-key', [SmsApiController::class, 'saveProviderKey'])->name('api.outreach.providerkey.save');
+    Route::middleware('settings.access:owner,admin')->group(function () {
+        Route::post('/settings', [SmsApiController::class, 'updateSettings'])->name('api.outreach.settings.update');
+        Route::post('/api-key', [SmsApiController::class, 'saveApiKey'])
+            ->middleware('password.confirm')
+            ->name('api.outreach.apikey.save');
+        Route::post('/api-key/regenerate', [SmsApiController::class, 'regenerateApiKey'])
+            ->middleware('password.confirm')
+            ->name('api.outreach.apikey.regenerate');
+        Route::post('/provider-key', [SmsApiController::class, 'saveProviderKey'])->name('api.outreach.providerkey.save');
+    });
 });
 
 // ─── Outreach Platform Operator Actions (Super-Admin Only) ──────

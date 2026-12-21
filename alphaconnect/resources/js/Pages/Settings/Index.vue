@@ -1,6 +1,6 @@
 <script setup>
-import { ref, computed } from 'vue';
-import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import {
     Wrench,
@@ -22,18 +22,244 @@ import {
     X,
     Filter,
     Check,
+    CreditCard,
+    Palette,
+    Sparkles,
+    ChevronRight,
+    LockKeyhole,
+    RadioTower,
 } from 'lucide-vue-next';
+
+import axios from 'axios';
 
 const props = defineProps({
     tenant: Object,
     technicians: Object,
     stats: Object,
     filters: Object,
+    settingsCapabilities: { type: Object, default: () => ({ canAdministrate: false }) },
+    smsSettings: { type: Object, default: null },
+    smsWallet: { type: Object, default: null },
+    smsApiKey: { type: Object, default: null },
+    aiBillingStatus: { type: Object, default: null },
+    billingSummary: { type: Object, default: null },
+    mustVerifyEmail: { type: Boolean, default: false },
+    status: { type: String, default: null },
 });
 
-const activeTab = ref(props.filters.tab || 'technicians');
+const activeTab = ref(props.filters.section === 'workspace' || props.filters.tab === 'general'
+    ? 'general'
+    : props.filters.section === 'account' || props.filters.tab === 'account'
+        ? 'account'
+        : props.filters.section === 'appearance'
+            ? 'appearance'
+            : 'technicians');
 const search = ref(props.filters.search || '');
+const settingsSearch = ref('');
+const settingsSections = [
+    { id: 'technicians', label: 'Support Staff', keywords: 'staff support technicians tickets', adminOnly: false },
+    { id: 'general', label: 'Organization', keywords: 'organization tenant workspace', adminOnly: false },
+    { id: 'communications', label: 'Communications & SMS', keywords: 'sms sender api key wallet outreach', adminOnly: true },
+    { id: 'ai', label: 'ELARA AI', keywords: 'ai budget credits metered elara', adminOnly: true },
+    { id: 'account', label: 'Account & Security', keywords: 'profile password delete account', adminOnly: false },
+    { id: 'billing', label: 'Billing & Subscription', keywords: 'billing invoices payments license', adminOnly: true },
+    { id: 'appearance', label: 'Appearance', keywords: 'theme dark light brand color', adminOnly: false },
+];
+const filteredSettingsSections = computed(() => {
+    const q = settingsSearch.value.trim().toLowerCase();
+    return settingsSections.filter((s) => {
+        if (s.adminOnly && !props.settingsCapabilities?.canAdministrate) return false;
+        if (!q) return true;
+        return s.label.toLowerCase().includes(q) || s.keywords.toLowerCase().includes(q);
+    });
+});
 const statusFilter = ref(props.filters.status || 'all');
+const appearance = ref({
+    mode: typeof localStorage !== 'undefined' ? (localStorage.getItem('alpha_theme_mode') || 'dark') : 'dark',
+    brand: typeof localStorage !== 'undefined' ? (localStorage.getItem('alpha_brand_theme') || '#f59e0b') : '#f59e0b',
+});
+
+const brandPresets = ['#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#f43f5e'];
+
+const setAppearanceMode = (mode) => {
+    appearance.value.mode = mode;
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('alpha_theme_mode', mode);
+    }
+    if (typeof document !== 'undefined') {
+        document.documentElement.setAttribute('data-theme', mode);
+    }
+};
+
+const setBrandColor = (color) => {
+    appearance.value.brand = color;
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('alpha_brand_theme', color);
+    }
+    if (typeof document !== 'undefined') {
+        document.documentElement.style.setProperty('--brand', color);
+    }
+};
+
+const resetAppearance = () => {
+    setAppearanceMode('dark');
+    setBrandColor('#f59e0b');
+};
+
+// Communications / SMS state
+const smsSenderId = ref(props.smsSettings?.default_sender_id || 'TALKSASA');
+const smsAutoExpiry = ref(Boolean(props.smsSettings?.auto_notify_subscription_expiry));
+const smsAutoPayment = ref(Boolean(props.smsSettings?.auto_notify_payment_received));
+const smsAutoInvoice = ref(Boolean(props.smsSettings?.auto_notify_invoice));
+const smsKeyName = ref(props.smsApiKey?.key_name || 'AlphaConnect Tenant Key');
+const smsApiKeyInput = ref('');
+const smsSaving = ref(false);
+const smsKeySaving = ref(false);
+const smsMessage = ref('');
+const smsError = ref('');
+
+const saveSmsSettings = async () => {
+    smsSaving.value = true;
+    smsMessage.value = '';
+    smsError.value = '';
+    try {
+        await axios.post(route('api.outreach.settings.update'), {
+            default_sender_id: smsSenderId.value,
+            auto_notify_subscription_expiry: smsAutoExpiry.value,
+            auto_notify_payment_received: smsAutoPayment.value,
+            auto_notify_invoice: smsAutoInvoice.value,
+        });
+        smsMessage.value = 'SMS settings saved.';
+    } catch (e) {
+        smsError.value = e.response?.data?.message || 'Failed to save SMS settings.';
+    } finally {
+        smsSaving.value = false;
+    }
+};
+
+const saveSmsApiKey = async () => {
+    if (!smsApiKeyInput.value.trim()) {
+        smsError.value = 'Enter a new API key to save.';
+        return;
+    }
+    smsKeySaving.value = true;
+    smsMessage.value = '';
+    smsError.value = '';
+    try {
+        await axios.post(route('api.outreach.apikey.save'), {
+            api_key: smsApiKeyInput.value,
+            key_name: smsKeyName.value,
+        });
+        smsApiKeyInput.value = '';
+        smsMessage.value = 'Tenant API key updated.';
+        router.reload({ only: ['smsApiKey'] });
+    } catch (e) {
+        smsError.value = e.response?.status === 423
+            ? 'Password confirmation required. Please confirm your password and try again.'
+            : (e.response?.data?.message || 'Failed to save API key.');
+    } finally {
+        smsKeySaving.value = false;
+    }
+};
+
+const regenerateSmsApiKey = async () => {
+    if (!confirm('Regenerate your Tenant API Key? External integrations using the old key will stop working.')) {
+        return;
+    }
+    smsKeySaving.value = true;
+    smsMessage.value = '';
+    smsError.value = '';
+    try {
+        await axios.post(route('api.outreach.apikey.regenerate'));
+        smsMessage.value = 'Tenant API key regenerated.';
+        router.reload({ only: ['smsApiKey'] });
+    } catch (e) {
+        smsError.value = e.response?.status === 423
+            ? 'Password confirmation required. Please confirm your password and try again.'
+            : (e.response?.data?.message || 'Failed to regenerate API key.');
+    } finally {
+        smsKeySaving.value = false;
+    }
+};
+
+const orgForm = useForm({
+    name: props.tenant?.name || '',
+    email: props.tenant?.email || '',
+    phone: props.tenant?.phone || '',
+});
+
+const saveOrganization = () => {
+    orgForm.patch(route('settings.organization.update'), { preserveScroll: true });
+};
+
+// Account & Security forms
+const authUser = usePage().props.auth?.user;
+const accountProfileForm = useForm({
+    name: authUser?.name || '',
+    email: authUser?.email || '',
+});
+const accountPasswordForm = useForm({
+    current_password: '',
+    password: '',
+    password_confirmation: '',
+});
+const accountDeleteForm = useForm({
+    password: '',
+});
+
+const saveAccountProfile = () => {
+    accountProfileForm.patch(route('profile.update'), { preserveScroll: true });
+};
+
+const saveAccountPassword = () => {
+    accountPasswordForm.put(route('password.update'), {
+        preserveScroll: true,
+        onSuccess: () => accountPasswordForm.reset(),
+        onError: () => {
+            if (accountPasswordForm.errors.password) {
+                accountPasswordForm.reset('password', 'password_confirmation');
+            }
+            if (accountPasswordForm.errors.current_password) {
+                accountPasswordForm.reset('current_password');
+            }
+        },
+    });
+};
+
+const deleteAccount = () => {
+    if (!confirm('Are you sure you want to permanently delete your account?')) {
+        return;
+    }
+    accountDeleteForm.delete(route('profile.destroy'), {
+        preserveScroll: true,
+        onFinish: () => accountDeleteForm.reset(),
+    });
+};
+const aiBudget = ref(props.aiBillingStatus?.monthly_budget_ceiling_kes ?? 0);
+const aiFreeCredits = ref(props.aiBillingStatus?.free_tier_credits ?? 0);
+const aiMeteredEnabled = ref(Boolean(props.aiBillingStatus?.metered_billing_enabled));
+const aiSaving = ref(false);
+const aiMessage = ref('');
+const aiError = ref('');
+
+const saveAiSettings = async () => {
+    aiSaving.value = true;
+    aiMessage.value = '';
+    aiError.value = '';
+    try {
+        await axios.patch(route('ai.tenant.settings'), {
+            ai_monthly_budget_ceiling_kes: aiBudget.value,
+            ai_free_tier_credits: aiFreeCredits.value,
+            ai_metered_billing_enabled: aiMeteredEnabled.value,
+        });
+        aiMessage.value = 'ELARA AI settings saved.';
+        router.reload({ only: ['aiBillingStatus'] });
+    } catch (e) {
+        aiError.value = e.response?.data?.message || 'Failed to save ELARA AI settings.';
+    } finally {
+        aiSaving.value = false;
+    }
+};
 
 const showCreateModal = ref(false);
 const editingTechnician = ref(null);
@@ -112,8 +338,8 @@ const handleSearch = () => {
     clearTimeout(searchDebounce);
     searchDebounce = setTimeout(() => {
         router.get(
-            route('settings.index'),
-            { search: search.value, status: statusFilter.value, tab: activeTab.value },
+            route('settings.section', { section: activeTab.value === 'general' ? 'workspace' : activeTab.value }),
+            { search: search.value, status: statusFilter.value },
             { preserveState: true, replace: true }
         );
     }, 300);
@@ -122,17 +348,44 @@ const handleSearch = () => {
 const filterByStatus = (status) => {
     statusFilter.value = status;
     router.get(
-        route('settings.index'),
-        { search: search.value, status, tab: activeTab.value },
+        route('settings.section', { section: activeTab.value === 'general' ? 'workspace' : activeTab.value }),
+        { search: search.value, status },
         { preserveState: true, replace: true }
     );
 };
 
 const switchTab = (tab) => {
+    if (tab === 'communications') {
+        router.visit(route('outreach.settings'));
+        return;
+    }
+
+    if (tab === 'ai') {
+        router.visit(route('settings.section', { section: 'elara-ai' }));
+        return;
+    }
+
+    if (tab === 'account') {
+        activeTab.value = 'account';
+        router.get(route('settings.section', { section: 'account' }), {}, { preserveState: true, replace: true });
+        return;
+    }
+
+    if (tab === 'billing') {
+        router.visit(route('billing.index'));
+        return;
+    }
+
+    if (tab === 'appearance') {
+        activeTab.value = 'appearance';
+        router.get(route('settings.section', { section: 'appearance' }), {}, { preserveState: true, replace: true });
+        return;
+    }
+
     activeTab.value = tab;
     router.get(
-        route('settings.index'),
-        { search: search.value, status: statusFilter.value, tab },
+        route('settings.section', { section: tab === 'general' ? 'workspace' : tab }),
+        { search: search.value, status: statusFilter.value },
         { preserveState: true, replace: true }
     );
 };
@@ -184,7 +437,8 @@ const getInitials = (name) => {
             </div>
 
             <!-- Tab Navigation Bar -->
-            <div class="flex items-center gap-2 border-b border-[var(--border-card)] pb-2 text-xs font-bold">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-card)] pb-2 text-xs font-bold">
+                <div class="flex flex-wrap items-center gap-2">
                 <button
                     @click="switchTab('technicians')"
                     :class="[
@@ -195,7 +449,7 @@ const getInitials = (name) => {
                     ]"
                 >
                     <Wrench class="w-4 h-4" />
-                    <span>Technician Management</span>
+                    <span>Support Staff</span>
                     <span class="ml-1 px-1.5 py-0.2 rounded-md bg-[var(--brand)]/20 text-[var(--brand)] text-[10px] font-mono">
                         {{ stats.total }}
                     </span>
@@ -211,8 +465,103 @@ const getInitials = (name) => {
                     ]"
                 >
                     <Sliders class="w-4 h-4" />
-                    <span>General Settings</span>
+                    <span>Organization</span>
                 </button>
+
+                <button
+                    v-if="settingsCapabilities?.canAdministrate"
+                    @click="switchTab('communications')"
+                    :class="[
+                        'flex items-center gap-2 px-4 py-2 rounded-xl transition-all cursor-pointer',
+                        activeTab === 'communications'
+                            ? 'bg-[var(--brand)]/15 text-[var(--brand)] border border-[var(--brand)]/30 font-bold'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--surface-hover)]'
+                    ]"
+                >
+                    <RadioTower class="w-4 h-4" />
+                    <span>Communications &amp; SMS</span>
+                </button>
+
+                <button
+                    v-if="settingsCapabilities?.canAdministrate"
+                    @click="switchTab('ai')"
+                    :class="[
+                        'flex items-center gap-2 px-4 py-2 rounded-xl transition-all cursor-pointer',
+                        activeTab === 'ai'
+                            ? 'bg-[var(--brand)]/15 text-[var(--brand)] border border-[var(--brand)]/30 font-bold'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--surface-hover)]'
+                    ]"
+                >
+                    <Sparkles class="w-4 h-4" />
+                    <span>ELARA AI</span>
+                </button>
+
+                <button
+                    @click="switchTab('account')"
+                    :class="[
+                        'flex items-center gap-2 px-4 py-2 rounded-xl transition-all cursor-pointer',
+                        activeTab === 'account'
+                            ? 'bg-[var(--brand)]/15 text-[var(--brand)] border border-[var(--brand)]/30 font-bold'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--surface-hover)]'
+                    ]"
+                >
+                    <Shield class="w-4 h-4" />
+                    <span>Account &amp; Security</span>
+                </button>
+
+                <button
+                    v-if="settingsCapabilities?.canAdministrate"
+                    @click="switchTab('billing')"
+                    :class="[
+                        'flex items-center gap-2 px-4 py-2 rounded-xl transition-all cursor-pointer',
+                        activeTab === 'billing'
+                            ? 'bg-[var(--brand)]/15 text-[var(--brand)] border border-[var(--brand)]/30 font-bold'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--surface-hover)]'
+                    ]"
+                >
+                    <CreditCard class="w-4 h-4" />
+                    <span>Billing &amp; Subscription</span>
+                </button>
+
+                <button
+                    @click="switchTab('appearance')"
+                    :class="[
+                        'flex items-center gap-2 px-4 py-2 rounded-xl transition-all cursor-pointer',
+                        activeTab === 'appearance'
+                            ? 'bg-[var(--brand)]/15 text-[var(--brand)] border border-[var(--brand)]/30 font-bold'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--surface-hover)]'
+                    ]"
+                >
+                    <Palette class="w-4 h-4" />
+                    <span>Appearance</span>
+                </button>
+                </div>
+
+                <div class="relative w-full sm:w-56">
+                    <Search class="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                        v-model="settingsSearch"
+                        type="text"
+                        placeholder="Jump to setting..."
+                        class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] pl-8 pr-3 py-1.5 text-xs font-normal text-[var(--text-main)]"
+                    />
+                    <div
+                        v-if="settingsSearch.trim()"
+                        class="absolute right-0 left-0 mt-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] shadow-xl z-20 p-1 space-y-0.5"
+                    >
+                        <button
+                            v-for="sec in filteredSettingsSections"
+                            :key="sec.id"
+                            @click="switchTab(sec.id); settingsSearch = ''"
+                            class="w-full text-left px-3 py-1.5 rounded-lg text-xs text-[var(--text-main)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                        >
+                            {{ sec.label }}
+                        </button>
+                        <div v-if="filteredSettingsSections.length === 0" class="px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
+                            No matching sections
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- ========================================== -->
@@ -428,72 +777,531 @@ const getInitials = (name) => {
             </div>
 
             <!-- ========================================== -->
-            <!-- TAB 2: GENERAL SETTINGS                    -->
+            <!-- TAB 2: WORKSPACE SETTINGS                 -->
             <!-- ========================================== -->
-            <div v-if="activeTab === 'general'" class="space-y-6">
-                <div class="oled-card p-6 space-y-4">
-                    <div class="flex items-center gap-3 pb-3 border-b border-[var(--border-card)]">
-                        <div class="w-10 h-10 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center">
-                            <Building2 class="w-5 h-5" />
+            <div v-if="activeTab === 'general'" class="space-y-5">
+                <section v-if="settingsCapabilities?.canAdministrate" class="oled-card p-6 space-y-4">
+                    <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-[var(--text-main)]">Organization Details</h3>
+                            <p class="text-[11px] text-[var(--text-muted)]">Update your tenant display name and primary contact details.</p>
+                        </div>
+                        <Building2 class="w-5 h-5 text-[var(--brand)]" />
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Organization Name</label>
+                            <input v-model="orgForm.name" type="text" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            <p v-if="orgForm.errors.name" class="mt-1 text-[11px] text-rose-400">{{ orgForm.errors.name }}</p>
                         </div>
                         <div>
-                            <h2 class="text-base font-extrabold text-[var(--text-main)]">Tenant Configuration</h2>
-                            <p class="text-xs text-[var(--text-muted)]">Current ISP instance details and system telemetry.</p>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Contact Email</label>
+                            <input v-model="orgForm.email" type="email" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            <p v-if="orgForm.errors.email" class="mt-1 text-[11px] text-rose-400">{{ orgForm.errors.email }}</p>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Contact Phone</label>
+                            <input v-model="orgForm.phone" type="text" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            <p v-if="orgForm.errors.phone" class="mt-1 text-[11px] text-rose-400">{{ orgForm.errors.phone }}</p>
                         </div>
                     </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                        <div class="p-4 rounded-xl bg-slate-950/40 border border-[var(--border-card)]">
-                            <span class="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Tenant Name</span>
-                            <div class="font-bold text-sm text-[var(--text-main)] mt-1">{{ tenant?.name || 'Default ISP' }}</div>
+                    <div class="pt-2 flex items-center justify-between">
+                        <span v-if="orgForm.recentlySuccessful" class="text-xs text-emerald-400 font-medium">Organization updated.</span>
+                        <span v-else></span>
+                        <button @click="saveOrganization" :disabled="orgForm.processing" class="px-4 py-2 rounded-xl bg-[var(--brand)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                            {{ orgForm.processing ? 'Saving...' : 'Save Organization' }}
+                        </button>
+                    </div>
+                </section>
+                <div class="oled-card p-5 sm:p-6">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                        <div>
+                            <div class="text-[10px] font-mono-code font-bold uppercase tracking-widest text-[var(--brand)]">Workspace settings</div>
+                            <h2 class="mt-1 text-lg font-extrabold text-[var(--text-main)]">{{ tenant?.name || 'Tenant workspace' }}</h2>
+                            <p class="mt-1 text-xs text-[var(--text-muted)]">
+                                Review tenant identity, regional defaults, support coverage, and shortcuts to operational configuration.
+                            </p>
                         </div>
-
-                        <div class="p-4 rounded-xl bg-slate-950/40 border border-[var(--border-card)]">
-                            <span class="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Account Number</span>
-                            <div class="font-bold font-mono text-sm text-[var(--brand)] mt-1">{{ tenant?.account_number || 'TEN-001' }}</div>
-                        </div>
-
-                        <div class="p-4 rounded-xl bg-slate-950/40 border border-[var(--border-card)]">
-                            <span class="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Contact Phone</span>
-                            <div class="font-bold font-mono text-sm text-slate-300 mt-1">{{ tenant?.phone || '—' }}</div>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 lg:min-w-[380px]">
+                            <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2">
+                                <div class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Status</div>
+                                <div class="mt-1 text-xs font-bold capitalize" :class="tenant?.status === 'active' ? 'text-emerald-500' : 'text-amber-500'">{{ tenant?.status || 'unknown' }}</div>
+                            </div>
+                            <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2">
+                                <div class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Currency</div>
+                                <div class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ tenant?.currency || '—' }}</div>
+                            </div>
+                            <div class="col-span-2 sm:col-span-1 rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2">
+                                <div class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Timezone</div>
+                                <div class="mt-1 truncate text-xs font-bold text-[var(--text-main)]">{{ tenant?.timezone || '—' }}</div>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Fast Links to related modules -->
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                    <section class="oled-card p-5 xl:col-span-2">
+                        <div class="flex items-center gap-3 pb-4 border-b border-[var(--border-card)]">
+                            <div class="w-10 h-10 rounded-xl bg-[var(--brand)]/10 text-[var(--brand)] flex items-center justify-center"><Building2 class="w-5 h-5" /></div>
+                            <div>
+                                <h3 class="font-bold text-sm text-[var(--text-main)]">Organization profile</h3>
+                                <p class="text-[11px] text-[var(--text-muted)]">Current tenant information. Managed identity fields are read-only here.</p>
+                            </div>
+                        </div>
+                        <dl class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4 text-xs">
+                            <div><dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Organization name</dt><dd class="mt-1 font-bold text-[var(--text-main)]">{{ tenant?.name || '—' }}</dd></div>
+                            <div><dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Account number</dt><dd class="mt-1 font-mono font-bold text-[var(--brand)]">{{ tenant?.account_number || 'Managed' }}</dd></div>
+                            <div><dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Contact email</dt><dd class="mt-1 break-all text-[var(--text-main)]">{{ tenant?.email || 'Not configured' }}</dd></div>
+                            <div><dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Contact phone</dt><dd class="mt-1 font-mono text-[var(--text-main)]">{{ tenant?.phone || 'Not configured' }}</dd></div>
+                        </dl>
+                        <div class="mt-4 flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
+                            <Shield class="w-3.5 h-3.5" />
+                            <span>Tenant UUID, slug, account number, and status are platform-managed.</span>
+                        </div>
+                    </section>
+
+                    <section class="oled-card p-5">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-violet-500/10 text-violet-500 flex items-center justify-center"><Users class="w-5 h-5" /></div>
+                            <div><h3 class="font-bold text-sm text-[var(--text-main)]">Support coverage</h3><p class="text-[11px] text-[var(--text-muted)]">Technicians available for assignment.</p></div>
+                        </div>
+                        <div class="mt-5 grid grid-cols-2 gap-3">
+                            <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                                <div class="text-2xl font-extrabold text-[var(--text-main)]">{{ stats.active }}</div>
+                                <div class="text-[9px] uppercase tracking-wider text-emerald-500">Active</div>
+                            </div>
+                            <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                                <div class="text-2xl font-extrabold text-[var(--text-main)]">{{ stats.inactive }}</div>
+                                <div class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Inactive</div>
+                            </div>
+                        </div>
+                        <button @click="switchTab('technicians')" class="mt-4 w-full flex items-center justify-between rounded-xl border border-[var(--border-card)] px-3 py-2.5 text-left hover:border-[var(--brand)]/40 transition-colors">
+                            <span class="text-xs font-bold text-[var(--text-main)]">Manage technicians</span>
+                            <ChevronRight class="w-4 h-4 text-[var(--text-muted)]" />
+                        </button>
+                    </section>
+                </div>
+
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Link
-                        :href="route('outreach.settings')"
-                        class="oled-card p-5 hover:border-[var(--brand)]/40 transition-all flex items-center justify-between group"
-                    >
-                        <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                                <Phone class="w-5 h-5" />
+                    <Link :href="route('outreach.settings')" class="oled-card p-5 hover:border-[var(--brand)]/40 transition-colors group">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center"><RadioTower class="w-5 h-5" /></div>
+                                <div><h3 class="font-bold text-sm text-[var(--text-main)]">SMS &amp; Communications</h3><p class="mt-1 text-[11px] text-[var(--text-muted)]">Sender, notifications, API key, and wallet.</p></div>
                             </div>
-                            <div>
-                                <div class="font-bold text-sm text-[var(--text-main)]">SMS Gateway & Wallet Settings</div>
-                                <div class="text-xs text-[var(--text-muted)] mt-0.5">Configure TalkSasa sender ID, wallet balance, and top-up rules.</div>
-                            </div>
+                            <ChevronRight class="w-4 h-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--brand)] transition-colors" />
                         </div>
-                        <ArrowRight class="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--brand)] group-hover:translate-x-1 transition-all" />
                     </Link>
 
-                    <Link
-                        :href="route('billing.index')"
-                        class="oled-card p-5 hover:border-[var(--brand)]/40 transition-all flex items-center justify-between group"
-                    >
-                        <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                                <Shield class="w-5 h-5" />
+                    <Link :href="route('billing.index')" class="oled-card p-5 hover:border-[var(--brand)]/40 transition-colors group">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><CreditCard class="w-5 h-5" /></div>
+                                <div><h3 class="font-bold text-sm text-[var(--text-main)]">Billing &amp; Subscription</h3><p class="mt-1 text-[11px] text-[var(--text-muted)]">License, invoices, payments, and plan status.</p></div>
                             </div>
-                            <div>
-                                <div class="font-bold text-sm text-[var(--text-main)]">Platform Licensing & Billing</div>
-                                <div class="text-xs text-[var(--text-muted)] mt-0.5">Manage subscription tier, invoices, and feature limits.</div>
+                            <ChevronRight class="w-4 h-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--brand)] transition-colors" />
+                        </div>
+                    </Link>
+
+                    <Link :href="route('profile.edit')" class="oled-card p-5 hover:border-[var(--brand)]/40 transition-colors group">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center"><LockKeyhole class="w-5 h-5" /></div>
+                                <div><h3 class="font-bold text-sm text-[var(--text-main)]">Account &amp; Security</h3><p class="mt-1 text-[11px] text-[var(--text-muted)]">Profile, password, and account deletion.</p></div>
+                            </div>
+                            <ChevronRight class="w-4 h-4 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--brand)] transition-colors" />
+                        </div>
+                    </Link>
+
+                    <div class="oled-card p-5">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center"><Palette class="w-5 h-5" /></div>
+                                <div>
+                                    <h3 class="font-bold text-sm text-[var(--text-main)]">Appearance</h3>
+                                    <p class="mt-1 text-[11px] text-[var(--text-muted)]">Device preference: {{ appearance.mode }} mode.</p>
+                                    <div class="mt-2 flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
+                                        <span class="w-3 h-3 rounded-full border border-white/20" :style="{ backgroundColor: appearance.brand }"></span>
+                                        Brand {{ appearance.brand }}
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        <ArrowRight class="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--brand)] group-hover:translate-x-1 transition-all" />
-                    </Link>
+                        <p class="mt-3 text-[10px] text-[var(--text-muted)]">Use the sidebar “Theme &amp; Settings” drawer to change this device’s appearance.</p>
+                    </div>
                 </div>
+
+                <section class="oled-card p-5">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center"><Sparkles class="w-5 h-5" /></div>
+                        <div><h3 class="font-bold text-sm text-[var(--text-main)]">ELARA AI policy</h3><p class="text-[11px] text-[var(--text-muted)]">Current tenant policy is shown below; central editing is not yet implemented.</p></div>
+                    </div>
+                    <dl class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3"><dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Metered billing</dt><dd class="mt-1 text-xs font-bold" :class="tenant?.ai_metered_billing_enabled ? 'text-emerald-500' : 'text-[var(--text-muted)]'">{{ tenant?.ai_metered_billing_enabled ? 'Enabled' : 'Disabled' }}</dd></div>
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3"><dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Monthly ceiling</dt><dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ tenant?.ai_monthly_budget_ceiling_kes ? `KES ${Number(tenant.ai_monthly_budget_ceiling_kes).toLocaleString()}` : 'Not set' }}</dd></div>
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3"><dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Free credits</dt><dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ tenant?.ai_free_tier_credits ?? '—' }}</dd></div>
+                    </dl>
+                </section>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- TAB 3: COMMUNICATIONS & SMS                -->
+            <!-- ========================================== -->
+            <div v-if="activeTab === 'communications' && settingsCapabilities?.canAdministrate" class="space-y-6">
+                <div v-if="smsMessage" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-400">{{ smsMessage }}</div>
+                <div v-if="smsError" class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-400">{{ smsError }}</div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Sender & Notification Triggers -->
+                    <section class="oled-card p-6 space-y-4">
+                        <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-[var(--text-main)]">Sender ID &amp; Notification Triggers</h3>
+                                <p class="text-[11px] text-[var(--text-muted)]">Configure default SMS sender and automated billing alerts.</p>
+                            </div>
+                            <RadioTower class="w-5 h-5 text-[var(--brand)]" />
+                        </div>
+
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Default Sender ID</label>
+                                <input v-model="smsSenderId" type="text" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            </div>
+                            <label class="flex items-center justify-between rounded-xl border border-[var(--border-card)] p-3 cursor-pointer">
+                                <span class="text-xs font-medium text-[var(--text-main)]">Auto-notify subscription expiry</span>
+                                <input v-model="smsAutoExpiry" type="checkbox" class="rounded border-[var(--border-card)] text-[var(--brand)]" />
+                            </label>
+                            <label class="flex items-center justify-between rounded-xl border border-[var(--border-card)] p-3 cursor-pointer">
+                                <span class="text-xs font-medium text-[var(--text-main)]">Auto-notify payment received</span>
+                                <input v-model="smsAutoPayment" type="checkbox" class="rounded border-[var(--border-card)] text-[var(--brand)]" />
+                            </label>
+                            <label class="flex items-center justify-between rounded-xl border border-[var(--border-card)] p-3 cursor-pointer">
+                                <span class="text-xs font-medium text-[var(--text-main)]">Auto-notify invoice generated</span>
+                                <input v-model="smsAutoInvoice" type="checkbox" class="rounded border-[var(--border-card)] text-[var(--brand)]" />
+                            </label>
+                        </div>
+
+                        <div class="pt-2 flex justify-end">
+                            <button @click="saveSmsSettings" :disabled="smsSaving" class="px-4 py-2 rounded-xl bg-[var(--brand)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                                {{ smsSaving ? 'Saving...' : 'Save SMS Settings' }}
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Tenant API Key & Wallet Summary -->
+                    <section class="oled-card p-6 space-y-4">
+                        <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-[var(--text-main)]">Tenant API Key &amp; Wallet</h3>
+                                <p class="text-[11px] text-[var(--text-muted)]">Manage API credentials and view SMS wallet balance.</p>
+                            </div>
+                            <LockKeyhole class="w-5 h-5 text-[var(--brand)]" />
+                        </div>
+
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3 flex items-center justify-between">
+                            <div>
+                                <div class="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">SMS Wallet Balance</div>
+                                <div class="text-sm font-bold text-[var(--text-main)] mt-0.5">{{ smsWallet?.balance ?? '0.00' }} {{ smsWallet?.currency ?? 'KES' }}</div>
+                            </div>
+                            <Link :href="route('outreach.index')" class="text-xs font-bold text-[var(--brand)] hover:underline">Open Outreach →</Link>
+                        </div>
+
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Key Name</label>
+                                <input v-model="smsKeyName" type="text" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                                    Current Key: <span class="font-mono text-[var(--text-main)]">{{ smsApiKey?.masked_key || 'Not configured' }}</span>
+                                </label>
+                                <input v-model="smsApiKeyInput" type="password" placeholder="Enter new API key to replace..." class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            </div>
+                        </div>
+
+                        <div class="pt-2 flex items-center justify-between gap-2">
+                            <button @click="regenerateSmsApiKey" :disabled="smsKeySaving" class="px-3 py-2 rounded-xl border border-[var(--border-card)] text-xs font-bold text-[var(--text-main)] hover:bg-[var(--surface-hover)] disabled:opacity-50 cursor-pointer">
+                                Regenerate Key
+                            </button>
+                            <button @click="saveSmsApiKey" :disabled="smsKeySaving" class="px-4 py-2 rounded-xl bg-[var(--brand)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                                {{ smsKeySaving ? 'Saving...' : 'Save API Key' }}
+                            </button>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- TAB 4: ELARA AI                            -->
+            <!-- ========================================== -->
+            <div v-if="activeTab === 'ai' && settingsCapabilities?.canAdministrate" class="space-y-6">
+                <div v-if="aiMessage" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-400">{{ aiMessage }}</div>
+                <div v-if="aiError" class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-400">{{ aiError }}</div>
+
+                <section class="oled-card p-6 space-y-5">
+                    <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-[var(--text-main)]">ELARA AI Budget &amp; Metered Controls</h3>
+                            <p class="text-[11px] text-[var(--text-muted)]">Owner/admin controls for monthly spend ceiling, free-tier credits, and metered billing.</p>
+                        </div>
+                        <Sparkles class="w-5 h-5 text-[var(--brand)]" />
+                    </div>
+
+                    <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                            <dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Current Month Usage</dt>
+                            <dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ aiBillingStatus?.current_month_usage_kes ?? 0 }} KES</dd>
+                        </div>
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                            <dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Remaining Free Credits</dt>
+                            <dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ aiBillingStatus?.free_tier_credits_remaining ?? aiBillingStatus?.free_tier_credits ?? 0 }}</dd>
+                        </div>
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                            <dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Status</dt>
+                            <dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ aiBillingStatus?.status_label ?? (aiMeteredEnabled ? 'Metered Active' : 'Free Tier Only') }}</dd>
+                        </div>
+                    </dl>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Monthly Budget Ceiling (KES)</label>
+                            <input v-model.number="aiBudget" type="number" min="0" max="500000" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Free Tier Credits</label>
+                            <input v-model.number="aiFreeCredits" type="number" min="0" max="1000" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                        </div>
+                    </div>
+
+                    <label class="flex items-center justify-between rounded-xl border border-[var(--border-card)] p-3 cursor-pointer">
+                        <span class="text-xs font-medium text-[var(--text-main)]">Enable metered AI billing beyond free tier</span>
+                        <input v-model="aiMeteredEnabled" type="checkbox" class="rounded border-[var(--border-card)] text-[var(--brand)]" />
+                    </label>
+
+                    <div class="pt-2 flex justify-end">
+                        <button @click="saveAiSettings" :disabled="aiSaving" class="px-4 py-2 rounded-xl bg-[var(--brand)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                            {{ aiSaving ? 'Saving...' : 'Save ELARA AI Settings' }}
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- TAB 5: ACCOUNT & SECURITY                  -->
+            <!-- ========================================== -->
+            <div v-if="activeTab === 'account'" class="space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Personal Profile -->
+                    <section class="oled-card p-6 space-y-4">
+                        <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-[var(--text-main)]">Profile Information</h3>
+                                <p class="text-[11px] text-[var(--text-muted)]">Update your signed-in user name and email address.</p>
+                            </div>
+                            <Users class="w-5 h-5 text-[var(--brand)]" />
+                        </div>
+
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Name</label>
+                                <input v-model="accountProfileForm.name" type="text" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                                <p v-if="accountProfileForm.errors.name" class="mt-1 text-[11px] text-rose-400">{{ accountProfileForm.errors.name }}</p>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Email</label>
+                                <input v-model="accountProfileForm.email" type="email" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                                <p v-if="accountProfileForm.errors.email" class="mt-1 text-[11px] text-rose-400">{{ accountProfileForm.errors.email }}</p>
+                            </div>
+                        </div>
+
+                        <div class="pt-2 flex items-center justify-between">
+                            <span v-if="accountProfileForm.recentlySuccessful" class="text-xs text-emerald-400 font-medium">Saved.</span>
+                            <span v-else></span>
+                            <button @click="saveAccountProfile" :disabled="accountProfileForm.processing" class="px-4 py-2 rounded-xl bg-[var(--brand)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                                {{ accountProfileForm.processing ? 'Saving...' : 'Save Profile' }}
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Update Password -->
+                    <section class="oled-card p-6 space-y-4">
+                        <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-[var(--text-main)]">Update Password</h3>
+                                <p class="text-[11px] text-[var(--text-muted)]">Ensure your account uses a strong, unique password.</p>
+                            </div>
+                            <LockKeyhole class="w-5 h-5 text-[var(--brand)]" />
+                        </div>
+
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Current Password</label>
+                                <input v-model="accountPasswordForm.current_password" type="password" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                                <p v-if="accountPasswordForm.errors.current_password" class="mt-1 text-[11px] text-rose-400">{{ accountPasswordForm.errors.current_password }}</p>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">New Password</label>
+                                <input v-model="accountPasswordForm.password" type="password" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                                <p v-if="accountPasswordForm.errors.password" class="mt-1 text-[11px] text-rose-400">{{ accountPasswordForm.errors.password }}</p>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Confirm Password</label>
+                                <input v-model="accountPasswordForm.password_confirmation" type="password" class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            </div>
+                        </div>
+
+                        <div class="pt-2 flex items-center justify-between">
+                            <span v-if="accountPasswordForm.recentlySuccessful" class="text-xs text-emerald-400 font-medium">Password updated.</span>
+                            <span v-else></span>
+                            <button @click="saveAccountPassword" :disabled="accountPasswordForm.processing" class="px-4 py-2 rounded-xl bg-[var(--brand)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                                {{ accountPasswordForm.processing ? 'Updating...' : 'Update Password' }}
+                            </button>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- Delete Account -->
+                <section class="oled-card p-6 border border-rose-500/30 space-y-4">
+                    <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-rose-400">Delete Account</h3>
+                            <p class="text-[11px] text-[var(--text-muted)]">Permanently delete your personal user account. This action cannot be undone.</p>
+                        </div>
+                        <Trash2 class="w-5 h-5 text-rose-400" />
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                        <div class="flex-1">
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">Confirm Password</label>
+                            <input v-model="accountDeleteForm.password" type="password" placeholder="Enter your current password..." class="w-full rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] px-3 py-2 text-xs text-[var(--text-main)]" />
+                            <p v-if="accountDeleteForm.errors.password" class="mt-1 text-[11px] text-rose-400">{{ accountDeleteForm.errors.password }}</p>
+                        </div>
+                        <button @click="deleteAccount" :disabled="accountDeleteForm.processing" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-500 disabled:opacity-50 cursor-pointer">
+                            {{ accountDeleteForm.processing ? 'Deleting...' : 'Delete Account' }}
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- TAB 6: BILLING & SUBSCRIPTION              -->
+            <!-- ========================================== -->
+            <div v-if="activeTab === 'billing' && settingsCapabilities?.canAdministrate" class="space-y-6">
+                <section class="oled-card p-6 space-y-5">
+                    <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-[var(--text-main)]">Subscription &amp; Billing Summary</h3>
+                            <p class="text-[11px] text-[var(--text-muted)]">Overview of your tenant plan, billing contacts, and canonical billing workflows.</p>
+                        </div>
+                        <CreditCard class="w-5 h-5 text-[var(--brand)]" />
+                    </div>
+
+                    <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                            <dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Plan / Status</dt>
+                            <dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ billingSummary?.plan_name ?? 'Standard' }} ({{ billingSummary?.status ?? 'active' }})</dd>
+                        </div>
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                            <dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Billing Email</dt>
+                            <dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ billingSummary?.billing_email ?? '—' }}</dd>
+                        </div>
+                        <div class="rounded-xl border border-[var(--border-card)] bg-[var(--surface-hover)] p-3">
+                            <dt class="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">Billing Phone</dt>
+                            <dd class="mt-1 text-xs font-bold text-[var(--text-main)]">{{ billingSummary?.billing_phone ?? '—' }}</dd>
+                        </div>
+                    </dl>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                        <Link :href="route('billing.index')" class="oled-card p-4 hover:border-[var(--brand)]/40 transition-colors flex items-center justify-between group">
+                            <div>
+                                <div class="text-xs font-bold text-[var(--text-main)]">Platform Billing</div>
+                                <div class="text-[11px] text-[var(--text-muted)] mt-0.5">Licensing &amp; subscription plans</div>
+                            </div>
+                            <ChevronRight class="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--brand)]" />
+                        </Link>
+                        <Link :href="route('platform.invoices.index')" class="oled-card p-4 hover:border-[var(--brand)]/40 transition-colors flex items-center justify-between group">
+                            <div>
+                                <div class="text-xs font-bold text-[var(--text-main)]">Platform Invoices</div>
+                                <div class="text-[11px] text-[var(--text-muted)] mt-0.5">View &amp; pay platform invoices</div>
+                            </div>
+                            <ChevronRight class="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--brand)]" />
+                        </Link>
+                        <Link :href="route('payments.index')" class="oled-card p-4 hover:border-[var(--brand)]/40 transition-colors flex items-center justify-between group">
+                            <div>
+                                <div class="text-xs font-bold text-[var(--text-main)]">Subscriber Payments</div>
+                                <div class="text-[11px] text-[var(--text-muted)] mt-0.5">Settlements &amp; M-Pesa history</div>
+                            </div>
+                            <ChevronRight class="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--brand)]" />
+                        </Link>
+                    </div>
+                </section>
+            </div>
+
+            <!-- ========================================== -->
+            <!-- TAB 7: APPEARANCE & PREFERENCES            -->
+            <!-- ========================================== -->
+            <div v-if="activeTab === 'appearance'" class="space-y-6">
+                <section class="oled-card p-6 space-y-5">
+                    <div class="flex items-center justify-between border-b border-[var(--border-card)] pb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-[var(--text-main)]">Appearance &amp; Theme Preferences</h3>
+                            <p class="text-[11px] text-[var(--text-muted)]">Browser-local preferences for theme mode and brand accent color.</p>
+                        </div>
+                        <Palette class="w-5 h-5 text-[var(--brand)]" />
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="space-y-2">
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Theme Mode</label>
+                            <div class="flex items-center gap-3">
+                                <button
+                                    @click="setAppearanceMode('dark')"
+                                    :class="[
+                                        'flex-1 py-2.5 px-4 rounded-xl border text-xs font-bold cursor-pointer transition-all',
+                                        appearance.mode === 'dark'
+                                            ? 'border-[var(--brand)] bg-[var(--brand)]/15 text-[var(--brand)]'
+                                            : 'border-[var(--border-card)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                                    ]"
+                                >
+                                    Dark
+                                </button>
+                                <button
+                                    @click="setAppearanceMode('light')"
+                                    :class="[
+                                        'flex-1 py-2.5 px-4 rounded-xl border text-xs font-bold cursor-pointer transition-all',
+                                        appearance.mode === 'light'
+                                            ? 'border-[var(--brand)] bg-[var(--brand)]/15 text-[var(--brand)]'
+                                            : 'border-[var(--border-card)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                                    ]"
+                                >
+                                    Light
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Brand Accent Color</label>
+                            <div class="flex items-center gap-3">
+                                <button
+                                    v-for="color in brandPresets"
+                                    :key="color"
+                                    @click="setBrandColor(color)"
+                                    :style="{ backgroundColor: color }"
+                                    :class="[
+                                        'w-8 h-8 rounded-full cursor-pointer transition-transform',
+                                        appearance.brand === color ? 'ring-2 ring-white scale-110' : 'opacity-80 hover:opacity-100'
+                                    ]"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pt-2 flex justify-end">
+                        <button @click="resetAppearance" class="px-4 py-2 rounded-xl border border-[var(--border-card)] text-xs font-bold text-[var(--text-main)] hover:bg-[var(--surface-hover)] cursor-pointer">
+                            Reset to Defaults
+                        </button>
+                    </div>
+                </section>
             </div>
         </div>
 

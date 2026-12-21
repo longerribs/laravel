@@ -4,14 +4,14 @@ namespace App\Modules\Outreach\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\ProcessSmsDlrJob;
-use App\Models\TenantApiKey;
-use App\Models\Tenant;
 use App\Models\SmsRequest;
-use App\Models\SmsSetting;
+use App\Models\Tenant;
+use App\Models\TenantApiKey;
 use App\Modules\Outreach\Services\SmsPricingService;
 use App\Modules\Outreach\Services\SmsSendService;
 use App\Modules\Outreach\Services\SmsTopupService;
 use App\Modules\Outreach\Services\SmsWalletService;
+use App\Services\Settings\SettingsAuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -41,11 +41,11 @@ class SmsApiController extends Controller
         }
 
         $user = $request->user();
-        if ($user && !empty($user->tenant_id)) {
+        if ($user && ! empty($user->tenant_id)) {
             return (int) $user->tenant_id;
         }
 
-        return (int) (\App\Models\Tenant::value('id') ?? 1);
+        abort(409, 'An active tenant and active membership are required.');
     }
 
     /**
@@ -57,9 +57,9 @@ class SmsApiController extends Controller
         $tenantId = $this->getTenantId($request);
 
         $validated = $request->validate([
-            'message'      => ['required', 'string', 'max:1000'],
-            'recipients'   => ['required', 'array', 'min:1'],
-            'sender_id'    => ['nullable', 'string', 'max:32'],
+            'message' => ['required', 'string', 'max:1000'],
+            'recipients' => ['required', 'array', 'min:1'],
+            'sender_id' => ['nullable', 'string', 'max:32'],
         ]);
 
         $recipients = $validated['recipients'];
@@ -77,8 +77,8 @@ class SmsApiController extends Controller
             return response()->json([
                 'success' => $result['success'],
                 'message' => $result['message'],
-                'data'    => $result['sms_request'] ?? null,
-                'wallet'  => $this->walletService->getBalance($tenantId),
+                'data' => $result['sms_request'] ?? null,
+                'wallet' => $this->walletService->getBalance($tenantId),
             ], $result['success'] ? 200 : 422);
         }
 
@@ -88,9 +88,9 @@ class SmsApiController extends Controller
         return response()->json([
             'success' => $result['success'],
             'message' => $result['message'],
-            'queued'  => $result['queued_count'] ?? 0,
-            'failed'  => $result['failed_count'] ?? 0,
-            'wallet'  => $this->walletService->getBalance($tenantId),
+            'queued' => $result['queued_count'] ?? 0,
+            'failed' => $result['failed_count'] ?? 0,
+            'wallet' => $this->walletService->getBalance($tenantId),
         ], $result['success'] ? 200 : 422);
     }
 
@@ -106,21 +106,21 @@ class SmsApiController extends Controller
         $balance = $this->walletService->getBalance($tenantId);
 
         return response()->json([
-            'success'     => true,
-            'user'        => $user ? [
-                'id'    => $user->id,
-                'name'  => $user->name,
+            'success' => true,
+            'user' => $user ? [
+                'id' => $user->id,
+                'name' => $user->name,
                 'email' => $user->email,
             ] : null,
-            'tenant_id'   => $tenantId,
-            'tenant'      => $tenant ? [
-                'id'             => $tenant->id,
-                'name'           => $tenant->name,
-                'slug'           => $tenant->slug ?? null,
+            'tenant_id' => $tenantId,
+            'tenant' => $tenant ? [
+                'id' => $tenant->id,
+                'name' => $tenant->name,
+                'slug' => $tenant->slug ?? null,
                 'account_number' => $tenant->account_number ?? null,
             ] : null,
-            'balance'     => $balance,
-            'data'        => $balance,
+            'balance' => $balance,
+            'data' => $balance,
             'auth_method' => $request->attributes->get('auth_method', $user ? 'web_session' : 'default'),
         ]);
     }
@@ -138,14 +138,14 @@ class SmsApiController extends Controller
         $query = SmsRequest::with('customer')
             ->where('tenant_id', $tenantId);
 
-        if (!empty($search)) {
+        if (! empty($search)) {
             $query->where(function ($q) use ($search) {
                 $q->where('recipient', 'like', "%{$search}%")
-                  ->orWhere('message', 'like', "%{$search}%");
+                    ->orWhere('message', 'like', "%{$search}%");
             });
         }
 
-        if (!empty($status)) {
+        if (! empty($status)) {
             $query->where('status', $status);
         }
 
@@ -153,7 +153,7 @@ class SmsApiController extends Controller
 
         return response()->json([
             'success' => true,
-            'data'    => $history,
+            'data' => $history,
         ]);
     }
 
@@ -167,7 +167,7 @@ class SmsApiController extends Controller
 
         $validated = $request->validate([
             'amount' => ['required', 'numeric', 'min:20'],
-            'phone'  => ['required', 'string', 'min:9', 'max:15'],
+            'phone' => ['required', 'string', 'min:9', 'max:15'],
         ]);
 
         $result = $this->topupService->initiateStkPush($tenantId, (float) $validated['amount'], $validated['phone']);
@@ -201,22 +201,22 @@ class SmsApiController extends Controller
     {
         $validated = $request->validate([
             'tenant_id' => ['required', 'integer', 'exists:tenants,id'],
-            'units'     => ['required', 'numeric', 'min:1'],
-            'reason'    => ['nullable', 'string', 'max:255'],
+            'units' => ['required', 'numeric', 'min:1'],
+            'reason' => ['nullable', 'string', 'max:255'],
         ]);
 
         $tenantId = (int) $validated['tenant_id'];
 
         $units = (float) $validated['units'];
         $reason = $validated['reason'] ?: 'Complimentary operator bonus tokens';
-        $ref = 'award_' . bin2hex(random_bytes(6));
+        $ref = 'award_'.bin2hex(random_bytes(6));
 
         $credited = $this->walletService->creditUnits($tenantId, $units, $ref, $reason);
 
         return response()->json([
             'success' => $credited,
             'message' => "Awarded {$units} SMS units successfully.",
-            'wallet'  => $this->walletService->getBalance($tenantId),
+            'wallet' => $this->walletService->getBalance($tenantId),
         ]);
     }
 
@@ -224,24 +224,38 @@ class SmsApiController extends Controller
      * Update tenant SMS settings (sender ID, thresholds, auto-notifications).
      * POST /api/outreach/settings
      */
-    public function updateSettings(Request $request): JsonResponse
+    public function updateSettings(Request $request, SettingsAuditService $auditService): JsonResponse
     {
         $tenantId = $this->getTenantId($request);
 
         $validated = $request->validate([
-            'default_sender_id'                => ['nullable', 'string', 'max:32'],
+            'default_sender_id' => ['nullable', 'string', 'max:32'],
             'auto_notify_subscription_expiry' => ['boolean'],
-            'auto_notify_payment_received'     => ['boolean'],
-            'auto_notify_invoice'              => ['boolean'],
+            'auto_notify_payment_received' => ['boolean'],
+            'auto_notify_invoice' => ['boolean'],
         ]);
 
         $settings = $this->pricingService->getSettings($tenantId);
+        $before = $settings->only([
+            'default_sender_id',
+            'auto_notify_subscription_expiry',
+            'auto_notify_payment_received',
+            'auto_notify_invoice',
+        ]);
         $settings->update($validated);
+        $auditService->record(
+            $request,
+            $tenantId,
+            'sms_settings',
+            'update',
+            $before,
+            $settings->fresh()->only(array_keys($before)),
+        );
 
         return response()->json([
             'success' => true,
             'message' => 'SMS Outreach settings updated successfully.',
-            'data'    => $settings,
+            'data' => $settings,
         ]);
     }
 
@@ -249,28 +263,77 @@ class SmsApiController extends Controller
      * Save/update internal API Key for tenant.
      * POST /api/outreach/api-key
      */
-    public function saveApiKey(Request $request): JsonResponse
+    public function saveApiKey(Request $request, SettingsAuditService $auditService): JsonResponse
     {
         $tenantId = $this->getTenantId($request);
 
         $validated = $request->validate([
-            'api_key'  => ['required', 'string', 'min:10'],
+            'api_key' => ['nullable', 'string', 'min:10'],
             'key_name' => ['nullable', 'string', 'max:100'],
         ]);
+
+        if (empty($validated['api_key'])) {
+            $apiKey = TenantApiKey::where('tenant_id', $tenantId)
+                ->where('status', 'active')
+                ->latest('id')
+                ->first();
+
+            if (! $apiKey) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No active tenant API key exists. Regenerate a key before saving.',
+                ], 422);
+            }
+
+            $apiKey->update([
+                'key_name' => $validated['key_name'] ?? $apiKey->key_name,
+            ]);
+
+            $auditService->record(
+                $request,
+                $tenantId,
+                'tenant_api_key',
+                'rename',
+                [],
+                ['key_name' => $apiKey->key_name, 'status' => $apiKey->status],
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Tenant API Key label saved successfully.',
+                'data' => [
+                    'id' => $apiKey->id,
+                    'key_name' => $apiKey->key_name,
+                    'status' => $apiKey->status,
+                ],
+            ]);
+        }
 
         $apiKey = TenantApiKey::updateOrCreate(
             ['tenant_id' => $tenantId, 'status' => 'active'],
             [
-                'api_key'  => trim($validated['api_key']),
+                'api_key' => trim($validated['api_key']),
                 'key_name' => $validated['key_name'] ?? 'AlphaConnect Tenant Key',
-                'status'   => 'active',
+                'status' => 'active',
             ]
+        );
+        $auditService->record(
+            $request,
+            $tenantId,
+            'tenant_api_key',
+            'save',
+            [],
+            ['key_name' => $apiKey->key_name, 'status' => $apiKey->status],
         );
 
         return response()->json([
             'success' => true,
             'message' => 'Tenant API Key saved successfully.',
-            'data'    => $apiKey,
+            'data' => [
+                'id' => $apiKey->id,
+                'key_name' => $apiKey->key_name,
+                'status' => $apiKey->status,
+            ],
         ]);
     }
 
@@ -278,15 +341,28 @@ class SmsApiController extends Controller
      * Regenerate internal API Key for tenant.
      * POST /api/outreach/api-key/regenerate
      */
-    public function regenerateApiKey(Request $request): JsonResponse
+    public function regenerateApiKey(Request $request, SettingsAuditService $auditService): JsonResponse
     {
         $tenantId = $this->getTenantId($request);
         $apiKey = TenantApiKey::createOrRotateActive($tenantId, 'AlphaConnect Tenant Key');
+        $auditService->record(
+            $request,
+            $tenantId,
+            'tenant_api_key',
+            'rotate',
+            [],
+            ['key_name' => $apiKey->key_name, 'status' => $apiKey->status],
+        );
 
         return response()->json([
             'success' => true,
             'message' => 'New Tenant API Key generated successfully.',
-            'data'    => $apiKey,
+            'data' => [
+                'id' => $apiKey->id,
+                'key_name' => $apiKey->key_name,
+                'status' => $apiKey->status,
+                'api_key' => $apiKey->api_key,
+            ],
         ]);
     }
 
@@ -322,9 +398,9 @@ class SmsApiController extends Controller
             $payload = json_decode($request->getContent(), true) ?: [];
         }
 
-        Log::info('TalkSasa DLR Webhook received: ' . json_encode($payload));
+        Log::info('TalkSasa DLR Webhook received: '.json_encode($payload));
 
-        if (!empty($payload)) {
+        if (! empty($payload)) {
             ProcessSmsDlrJob::dispatch($payload);
         }
 

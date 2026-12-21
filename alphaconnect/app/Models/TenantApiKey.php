@@ -34,6 +34,10 @@ class TenantApiKey extends Model
         'last_used_at' => 'datetime',
     ];
 
+    protected $hidden = [
+        'api_key',
+    ];
+
     /**
      * Scope to active keys only.
      */
@@ -55,7 +59,7 @@ class TenantApiKey extends Model
      */
     public static function generateUniqueKey(): string
     {
-        return 'apk_live_' . Str::random(32);
+        return 'apk_live_'.Str::random(32);
     }
 
     /**
@@ -70,9 +74,9 @@ class TenantApiKey extends Model
 
         return static::create([
             'tenant_id' => $tenantId,
-            'key_name'  => $keyName,
-            'api_key'   => static::generateUniqueKey(),
-            'status'    => 'active',
+            'key_name' => $keyName,
+            'api_key' => static::generateUniqueKey(),
+            'status' => 'active',
         ]);
     }
 
@@ -84,4 +88,3 @@ class TenantApiKey extends Model
         return $this->belongsTo(Tenant::class);
     }
 }
-

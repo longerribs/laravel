@@ -176,11 +176,17 @@ Route::middleware(['auth', 'verified', 'license.active'])->group(function () {
     Route::delete('/support/{ticket}', [SupportTicketController::class, 'destroy'])->name('support.destroy');
 
     // ─── Settings & Technician Management ────────────────────────
-    Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
-    Route::post('/settings/technicians', [TechnicianController::class, 'store'])->name('technicians.store');
-    Route::put('/settings/technicians/{technician}', [TechnicianController::class, 'update'])->name('technicians.update');
-    Route::patch('/settings/technicians/{technician}/toggle-status', [TechnicianController::class, 'toggleStatus'])->name('technicians.toggleStatus');
-    Route::delete('/settings/technicians/{technician}', [TechnicianController::class, 'destroy'])->name('technicians.destroy');
+    Route::middleware('settings.access:owner,admin')->group(function () {
+        Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+    Route::patch('/settings/organization', [SettingsController::class, 'updateOrganization'])
+        ->middleware('settings.access:owner,admin')
+        ->name('settings.organization.update');
+        Route::get('/settings/{section}', [SettingsController::class, 'index'])->name('settings.section');
+        Route::post('/settings/technicians', [TechnicianController::class, 'store'])->name('technicians.store');
+        Route::put('/settings/technicians/{technician}', [TechnicianController::class, 'update'])->name('technicians.update');
+        Route::patch('/settings/technicians/{technician}/toggle-status', [TechnicianController::class, 'toggleStatus'])->name('technicians.toggleStatus');
+        Route::delete('/settings/technicians/{technician}', [TechnicianController::class, 'destroy'])->name('technicians.destroy');
+    });
 
     // ─── PPPoE Subscriber Management ────────────────────────────
     Route::get('/pppoe', function () {
@@ -230,7 +236,9 @@ Route::middleware(['auth', 'verified', 'license.active'])->group(function () {
     // ─── Outreach (SMS & Campaigns) ───────────────────────────
     Route::get('/outreach', [OutreachController::class, 'index'])->name('outreach.index');
     Route::get('/outreach/create', [OutreachController::class, 'create'])->name('outreach.create');
-    Route::get('/outreach/settings', [OutreachController::class, 'settings'])->name('outreach.settings');
+    Route::get('/outreach/settings', [OutreachController::class, 'settings'])
+        ->middleware('settings.access:owner,admin')
+        ->name('outreach.settings');
 
     // ─── Centipid Docs Explorer for guide reference for rapid prototyping ─────────────────────────────────
     Route::get('/docs-center', [DocScraperController::class, 'index'])->name('docs.index');
@@ -276,7 +284,6 @@ Route::middleware(['auth', 'verified', 'license.active'])->group(function () {
     Route::prefix('outreach')->group(function () {
         Route::get('/', [OutreachController::class, 'index'])->name('outreach.index');
         Route::get('/create', [OutreachController::class, 'create'])->name('outreach.create');
-        Route::get('/settings', [OutreachController::class, 'settings'])->name('outreach.settings');
     });
 
 });

@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTechnicianRequest;
 use App\Http\Requests\UpdateTechnicianRequest;
 use App\Models\Technician;
-use App\Models\Tenant;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -13,7 +12,7 @@ class TechnicianController extends Controller
 {
     public function store(StoreTechnicianRequest $request): RedirectResponse
     {
-        $tenantId = $request->user()?->tenant_id ?? Tenant::first()?->id;
+        $tenantId = (int) $request->attributes->get('tenant_id');
 
         $data = $request->validated();
         $data['tenant_id'] = $tenantId;
@@ -25,7 +24,7 @@ class TechnicianController extends Controller
 
     public function update(UpdateTechnicianRequest $request, Technician $technician): RedirectResponse
     {
-        $tenantId = $request->user()?->tenant_id ?? Tenant::first()?->id;
+        $tenantId = (int) $request->attributes->get('tenant_id');
         if ((int) $technician->tenant_id !== (int) $tenantId) {
             abort(403, 'Unauthorized tenant access.');
         }
@@ -37,7 +36,7 @@ class TechnicianController extends Controller
 
     public function toggleStatus(Request $request, Technician $technician): RedirectResponse
     {
-        $tenantId = $request->user()?->tenant_id ?? Tenant::first()?->id;
+        $tenantId = (int) $request->attributes->get('tenant_id');
         if ((int) $technician->tenant_id !== (int) $tenantId) {
             abort(403, 'Unauthorized tenant access.');
         }
@@ -50,7 +49,7 @@ class TechnicianController extends Controller
 
     public function destroy(Request $request, Technician $technician): RedirectResponse
     {
-        $tenantId = $request->user()?->tenant_id ?? Tenant::first()?->id;
+        $tenantId = (int) $request->attributes->get('tenant_id');
         if ((int) $technician->tenant_id !== (int) $tenantId) {
             abort(403, 'Unauthorized tenant access.');
         }
@@ -58,11 +57,12 @@ class TechnicianController extends Controller
         $assignedCount = $technician->tickets()->count();
         if ($assignedCount > 0) {
             $technician->update(['status' => 'inactive']);
+
             return back()->with('success', "Technician has {$assignedCount} associated ticket(s) and was deactivated instead of deleted.");
         }
 
         $technician->delete();
+
         return back()->with('success', 'Technician deleted successfully.');
     }
 }
-

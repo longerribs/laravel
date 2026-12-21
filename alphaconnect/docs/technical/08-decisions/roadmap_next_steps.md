@@ -560,6 +560,162 @@ This update is a partial implementation, not closure of the 37-gap backlog. Focu
    - The controller verifies an active owner/admin membership for the resolved tenant and prohibits tenant-supplied multiplier changes. Feature tests cover viewer rejection and multiplier prohibition.
    - Remaining: ensure every setting mutation writes before/after values and actor to `ai_billing_setting_audits`; currently the table exists, but controller audit writes are not established in the reviewed implementation.
 
+### Settings Feature Phase 0 — remaining
+
+**Status:** Security and settings architecture work implemented in part; not complete.
+
+The following items were identified during Phase 0 implementation and remain outstanding:
+
+- **Dedicated tenant API-key reveal/revoke/rotate flow — Not Implemented**
+  - Tenant API-key save/rename and rotate endpoints are protected by Settings authorization,
+    and stored tenant API keys are excluded from normal `TenantApiKey` serialization.
+  - The current regenerate UI/API flow does not yet provide a complete dedicated,
+    reauthenticated reveal/revoke/rotate experience.
+  - Required: add dedicated web-session-only reveal/rotate/revoke actions, reauthentication
+    handling in the Inertia UI, masked key metadata, clear last-used/status information,
+    and tests proving tenant API-key authentication cannot mutate settings or reveal keys.
+- **SMS API-key label save behavior — Implemented in part**
+  - Saving only the label is supported when the request omits `api_key`; the API controller
+    renames the active key and returns non-secret metadata.
+  - Required: align the Outreach Settings UI with this behavior, remove assumptions that
+    every save request contains a key value, and verify password-confirmation UX for
+    sensitive key actions.
+- **Settings audit coverage — Implemented in part**
+  - The general `settings_audit_logs` migration/model/service exists and ELARA/SMS settings
+    have audit write paths for selected mutations.
+  - Required: complete actor/before/after/outcome coverage for all sensitive settings
+    resources and verify audit failures do not silently report successful writes.
+- **Reauthentication and authentication-method tests — Not Complete**
+  - Targeted ELARA owner/admin/viewer settings tests pass.
+  - Required: focused tests for tenant isolation, tenant API-key settings mutation denial,
+    stale/missing password confirmation, role matrix behavior, and secret absence from
+    props, responses, logs, and audit payloads.
+- **Broader ELARA regression suite — Not Green**
+  - Targeted tenant Settings authorization tests pass (owner/admin allowed; viewer denied;
+    pricing multiplier prohibited), but broader ELARA feature coverage has remaining failures:
+    provider/chat requests returning HTTP 503 in tested chat scenarios and existing
+    invoice-allocation assertions failing on the selected invoice IDs.
+  - These failures must be triaged and resolved or documented as test/intent/environment
+    findings before Phase 0 is considered complete; do not attribute them to Settings
+    authorization without evidence.
+
+### Settings Feature Phase 1 — test findings and remaining gaps
+
+**Status:** Compatibility shell/navigation implemented in part and verified by focused tests;
+one-loop independent review returned APPROVED after navigation repairs.
+
+Focused Settings, Outreach SMS, and Technician feature tests passed: **37 tests,
+223 assertions**. The production frontend build also passed. This evidence is limited to
+the selected suites and does not establish whole-repository or broader ELARA health.
+
+- **Frontend section/component navigation — Implemented in part**
+  - Canonical Account and Appearance sections require same-component Inertia navigation to
+    update local active-tab state correctly.
+  - Focused server tests cover canonical routes and account/appearance rendering, but they
+    do not replace browser/component interaction testing.
+  - Remaining: add focused Vue/component or browser tests for tab clicks, state preservation,
+    direct loads, browser back/forward behavior, and refresh behavior.
+- **Settings navigation routes versus specialized workflows — Not Fully Unified**
+  - Communications, Billing, Account, and ELARA have different compatibility behaviors:
+    specialized module routes, central account/appearance sections, or honest unavailable
+    redirects.
+  - Remaining: document and test the permanent canonical destination for every section;
+    avoid tab-only navigation that silently falls back to another section.
+- **Outreach Settings route duplication — Repaired**
+  - A duplicate `/outreach/settings` route previously shadowed the intended
+    owner/admin Settings middleware.
+  - The duplicate route was removed and the effective route now renders the specialized
+    Outreach Settings page with owner/admin Settings access.
+  - Remaining: keep route definitions consolidated and add route-middleware assertions to
+    prevent route shadowing from recurring.
+- **Outreach API-key reauthentication test setup — Repaired test intent**
+  - API-key regeneration is protected by `password.confirm`; the previous feature test
+    expected HTTP 200 without establishing recent password-confirmation state and received
+    423.
+  - The test now establishes `auth.password_confirmed_at` and passes.
+  - Remaining: verify the actual password-confirmation UX and stale-confirmation behavior;
+    do not rely only on session-state setup in tests.
+- **Alias coverage — Implemented in part**
+  - Legacy `tab=general` and `tab=account`, canonical section routes, organization/people
+    aliases, and unknown-section behavior are covered in focused server tests.
+  - Remaining: expand alias coverage for final redirect destinations and all documented
+    legacy tabs, and assert that contextual links do not produce intermediate redirect loops.
+- **Role-aware read-only Settings shell — Not Implemented**
+  - Central Settings currently remains owner/admin administration.
+  - Remaining: decide whether non-owner/non-admin roles receive an explicit read-only shell;
+    if not, keep links hidden and document that Settings administration is owner/admin-only.
+- **Browser navigation and search — Remaining verification**
+  - Server tests do not verify mobile/collapsed Settings navigation, settings search,
+    direct deep links, back/forward history, or same-component active-tab state in a browser.
+  - Required: add browser/component coverage for these Phase 1 compatibility-shell behaviors.
+
+### Independent codebase/execution review — Settings plans versus implementation
+
+**Status:** Review findings documented; no implementation or AI Factory task-state changes
+made in this review.
+
+The following findings distinguish documentation, planned scope, and observed execution:
+
+- **Consolidation completion claim — Needs Verification / Modify**
+  - The central Settings page contains Organization/Workspace, Technician, Account, Appearance,
+    Communications, ELARA, and Billing surfaces, but Communications and Billing are
+    compatibility entries that route to their specialized module pages.
+  - ELARA/AI deep links redirect to Workspace with an unavailable-editor notice.
+  - This supports a compatibility shell and module-linked configuration, not full canonical
+    centralization of every claimed consolidated phase. Completion wording in plans/tasks
+    should distinguish “central shell/discoverability” from “central canonical editors.”
+- **Organization route — No route-shadowing defect found**
+  - `PATCH /settings/organization` is explicit and `GET /settings/{section}` is a wildcard
+    for a different HTTP method.
+  - `SettingsController::updateOrganization()` persists organization `name`, `email`, and
+    `phone` and writes sanitized settings audit data.
+  - `GET /settings/organization` aliases to canonical `workspace`; this naming behavior
+    should be documented and tested, but it is not evidence of a route shadowing failure.
+- **Profile implementation/tests — Implement**
+  - `ProfileController::edit()` and update redirect legacy Profile behavior to
+    `/settings?tab=account`.
+  - The Breeze-style `ProfileTest.php` still expects the old `/profile` render/update/delete
+    contract and creates users without tenant/membership/license setup.
+  - A fresh relevant run returned **5 Profile failures / 23 passes / 181 assertions** across
+    the filtered Settings, Outreach, and Profile selection. All five Profile failures received
+    HTTP 403 under current tenant/license middleware rather than reaching their intended
+    controller assertions.
+  - Required: update Profile tests to tenant-aware fixtures or explicitly test intended
+    tenant/license denial behavior, and assert central Account redirects. Do not remove
+    production tenant/license middleware merely to satisfy tenantless tests.
+- **Vue active-tab synchronization — Needs Verification**
+  - Source code initializes `activeTab` from props and explicitly updates Account and
+    Appearance in `switchTab()`, with Communications, AI, and Billing using specialized
+    navigation.
+  - Server tests cannot prove browser behavior for same-component Inertia navigation,
+    refresh, and browser back/forward. Browser/component verification remains required.
+- **Fresh test execution versus prior reported counts — Needs Verification**
+  - A fresh command for `SettingsPhase1Test`, `OutreachSmsTest`, and `ProfileTest` returned
+    **23 passed, 5 failed, 181 assertions**; Outreach and Settings tests passed in that
+    command, while Profile tests failed.
+  - Prior roadmap/factory references to 37 selected tests/223 assertions describe a broader
+    selected run that included Technician tests and should not be used as the result of the
+    smaller command above.
+  - Persist command, timestamp, exit status, test database target, and exact suite
+    composition with future run evidence.
+- **Consolidation AI Factory task — Not Trustworthy**
+  - `.ai-factory/tasks/2026-12-21-settings-consolidation/task.json` records `COMPLETED`, but
+    the task folder contains only `task.json` in the reviewed snapshot and no run directory,
+    state transition history, terminal log, or final report.
+  - Its embedded findings include failing Outreach, Profile, and Hotspot tests.
+  - Required: re-open/change its state to a truthful blocked/in-progress/failed status, or
+    add a real run with persistent evidence and explicitly resolved/accepted failures.
+- **Database claim — Needs Verification for test evidence**
+  - `phpunit.xml` selects `alphaconnect_testing` and the settings audit migration/table was
+    also verified in the real/default `alphaconnect` database.
+  - Test evidence should record the actual process database, environment precedence, and
+    isolation mechanism rather than inferring real-database use from a migration status
+    check or test configuration.
+- **Independent review format**
+  - Findings above are a codebase/execution review, not approval of the consolidation task.
+  - No repository implementation, migration, test, or AI Factory task-state change was made
+    as part of this documentation-only review.
+
 23. **`ai_messages` retention has no per-tenant override — Not Implemented**
     - Messages older than 90 days are pruned globally. Some tenants may require longer retention (compliance) or shorter retention (privacy).
     - Fix: Add `ai_message_retention_days` (nullable integer) to `tenant_settings`. Use it in `AiPruneMessagesCommand` when set.

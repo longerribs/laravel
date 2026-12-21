@@ -319,6 +319,7 @@ class OutreachSmsTest extends TestCase
 
     public function test_api_key_regeneration_creates_active_internal_key()
     {
+        session(['auth.password_confirmed_at' => time()]);
         $response = $this->actingAs($this->user)->postJson('/api/outreach/api-key/regenerate');
         $response->assertStatus(200);
         $response->assertJson(['success' => true]);

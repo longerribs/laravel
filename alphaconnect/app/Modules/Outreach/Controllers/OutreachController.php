@@ -6,9 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Plan;
 use App\Models\Router;
-use App\Models\TenantApiKey;
 use App\Models\SmsRequest;
 use App\Models\SmsTopupTransaction;
+use App\Models\TenantApiKey;
 use App\Modules\Outreach\Services\SmsPricingService;
 use App\Modules\Outreach\Services\SmsWalletService;
 use Illuminate\Http\Request;
@@ -33,12 +33,16 @@ class OutreachController extends Controller
      */
     protected function getTenantId(Request $request): int
     {
+        if ($tenantId = $request->attributes->get('tenant_id')) {
+            return (int) $tenantId;
+        }
+
         $user = $request->user();
-        if ($user && !empty($user->tenant_id)) {
+        if ($user && ! empty($user->tenant_id)) {
             return (int) $user->tenant_id;
         }
 
-        return (int) (\App\Models\Tenant::value('id') ?? 1);
+        abort(409, 'An active tenant and active membership are required.');
     }
 
     /**
@@ -60,13 +64,13 @@ class OutreachController extends Controller
         $deliveredCount = SmsRequest::where('tenant_id', $tenantId)
             ->where(function ($q) {
                 $q->where('delivery_status', 'delivered')
-                  ->orWhere('status', 'completed');
+                    ->orWhere('status', 'completed');
             })->count();
 
         $failedCount = SmsRequest::where('tenant_id', $tenantId)
             ->where(function ($q) {
                 $q->where('delivery_status', 'failed')
-                  ->orWhere('status', 'failed');
+                    ->orWhere('status', 'failed');
             })->count();
 
         $pendingCount = SmsRequest::where('tenant_id', $tenantId)
@@ -89,31 +93,31 @@ class OutreachController extends Controller
         $query = SmsRequest::with('customer')
             ->where('tenant_id', $tenantId);
 
-        if (!empty($search)) {
+        if (! empty($search)) {
             $query->where(function ($q) use ($search) {
                 $q->where('recipient', 'like', "%{$search}%")
-                  ->orWhere('message', 'like', "%{$search}%")
-                  ->orWhere('request_reference', 'like', "%{$search}%")
-                  ->orWhereHas('customer', function ($cq) use ($search) {
-                      $cq->where('name', 'like', "%{$search}%")
-                         ->orWhere('account_number', 'like', "%{$search}%");
-                  });
+                    ->orWhere('message', 'like', "%{$search}%")
+                    ->orWhere('request_reference', 'like', "%{$search}%")
+                    ->orWhereHas('customer', function ($cq) use ($search) {
+                        $cq->where('name', 'like', "%{$search}%")
+                            ->orWhere('account_number', 'like', "%{$search}%");
+                    });
             });
         }
 
         if ($tab === 'delivered') {
             $query->where(function ($q) {
                 $q->where('delivery_status', 'delivered')
-                  ->orWhere('status', 'completed');
+                    ->orWhere('status', 'completed');
             });
         } elseif ($tab === 'failed') {
             $query->where(function ($q) {
                 $q->where('delivery_status', 'failed')
-                  ->orWhere('status', 'failed');
+                    ->orWhere('status', 'failed');
             });
         } elseif ($tab === 'pending') {
             $query->whereIn('status', ['pending', 'accepted'])
-                  ->whereNotIn('delivery_status', ['delivered', 'failed']);
+                ->whereNotIn('delivery_status', ['delivered', 'failed']);
         }
 
         $messages = $query->latest('id')->paginate(15)->withQueryString();
@@ -121,18 +125,18 @@ class OutreachController extends Controller
         return Inertia::render('Outreach/Index', [
             'messages' => $messages,
             'filters' => [
-                'tab'    => $tab,
+                'tab' => $tab,
                 'search' => $search,
             ],
             'stats' => [
-                'total_24h'      => $total24h,
-                'total_all'      => $totalAll,
-                'delivered'      => $deliveredCount,
-                'failed'         => $failedCount,
-                'pending'        => $pendingCount,
-                'delivery_rate'  => $deliveryRate,
-                'units_spent_30d'=> $unitsSpent30d,
-                'spend_kes_30d'  => round($unitsSpent30d / max(0.1, $settings->units_per_kes), 2),
+                'total_24h' => $total24h,
+                'total_all' => $totalAll,
+                'delivered' => $deliveredCount,
+                'failed' => $failedCount,
+                'pending' => $pendingCount,
+                'delivery_rate' => $deliveryRate,
+                'units_spent_30d' => $unitsSpent30d,
+                'spend_kes_30d' => round($unitsSpent30d / max(0.1, $settings->units_per_kes), 2),
             ],
             'wallet' => $wallet,
             'settings' => $settings,
@@ -167,36 +171,41 @@ class OutreachController extends Controller
 
         return Inertia::render('Outreach/Create', [
             'subscribers' => $subscribers,
-            'routers'     => $routers,
-            'plans'       => $plans,
-            'wallet'      => $wallet,
-            'settings'    => $settings,
+            'routers' => $routers,
+            'plans' => $plans,
+            'wallet' => $wallet,
+            'settings' => $settings,
         ]);
     }
 
     /**
-     * SMS Settings & API Key Configuration Page.
+     * SMS settings and API key configuration page.
      */
-    public function settings(Request $request): Response
+    public function settings(Request $request)
     {
         $tenantId = $this->getTenantId($request);
 
         $settings = $this->pricingService->getSettings($tenantId);
         $wallet = $this->walletService->getBalance($tenantId);
-        $apiKey = TenantApiKey::where('tenant_id', $tenantId)->where('status', 'active')->latest('id')->first();
-        if (!$apiKey) {
-            $apiKey = TenantApiKey::createOrRotateActive($tenantId, 'AlphaConnect Tenant Key');
+        $apiKey = \App\Models\TenantApiKey::where('tenant_id', $tenantId)
+            ->where('status', 'active')
+            ->latest('id')
+            ->first();
+
+        if (! $apiKey) {
+            $apiKey = \App\Models\TenantApiKey::createOrRotateActive($tenantId, 'AlphaConnect Tenant Key');
         }
+
         $ledger = $this->walletService->getLedger($tenantId, 15);
         $topups = SmsTopupTransaction::where('tenant_id', $tenantId)->latest('id')->paginate(10);
 
         return Inertia::render('Outreach/Settings', [
-            'settings'       => $settings,
-            'wallet'         => $wallet,
-            'apiKey'         => $apiKey,
-            'hasProviderKey' => !empty(config('services.talksasa.api_key', env('TALKSASA_API_KEY'))),
-            'ledger'         => $ledger,
-            'topups'         => $topups,
+            'settings' => $settings,
+            'wallet' => $wallet,
+            'apiKey' => $apiKey,
+            'hasProviderKey' => ! empty(config('services.talksasa.api_key', env('TALKSASA_API_KEY'))),
+            'ledger' => $ledger,
+            'topups' => $topups,
         ]);
     }
 }
