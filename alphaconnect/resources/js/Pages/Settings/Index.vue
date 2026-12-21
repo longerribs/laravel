@@ -408,14 +408,14 @@ const getInitials = (name) => {
 </script>
 
 <template>
-    <Head title="Settings & Technician Management" />
+    <Head title="Settings" />
     <AuthenticatedLayout>
         <div class="space-y-6 max-w-7xl mx-auto">
             <!-- Header Banner -->
             <div class="oled-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <div class="text-[10px] font-mono-code font-bold uppercase tracking-widest text-[var(--text-muted)] mb-1 flex items-center gap-2">
-                        <span class="text-[var(--brand)]">● ALPHACONNECT</span> — SYSTEM SETTINGS
+                        <span class="text-[var(--brand)]">● ALPHACONNECT</span> — SETTINGS
                     </div>
                     <h1 class="text-2xl font-extrabold text-[var(--text-main)] font-space-grotesk tracking-tight">
                         Settings & Staff Management

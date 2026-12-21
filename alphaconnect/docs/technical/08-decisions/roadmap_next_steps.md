@@ -1205,3 +1205,22 @@ conditional candidates:
 7. Enable scheduled polling and tune concurrency/timeouts.
 8. Add metrics/alerts and document restart, secret rotation and rollback.
 9. Reassess direct Laravel/Go traffic and later sidecar candidates.
+
+
+---
+
+## Settings Consolidation Review & Remaining Gaps (2026-12-21)
+
+### Executed Phases
+- **Phase 2 (Organization & Support Staff):** Added `PATCH /settings/organization` (`settings.organization.update`) with `settings.access:owner,admin`, `SettingsAuditService` logging, and editable Organization form in `Settings/Index.vue`.
+- **Phase 3 (Communications & ELARA AI):** Consolidated SMS settings, masked API key management, wallet summary, and ELARA AI budget/metered controls into `SettingsController` and `Settings/Index.vue`; `/outreach/settings` redirects to `/settings?tab=communications`.
+- **Phase 4 (Account & Security):** Consolidated personal profile, password update, and account deletion into `/settings?tab=account`; `/profile` redirects to `/settings?tab=account`.
+- **Phase 5 (Billing & Operational Links):** Added Billing & Subscription summary tab with canonical links to `billing.index`, `platform.invoices.index`, and `payments.index`.
+- **Phase 6 (Appearance & Preferences):** Added `localStorage`-backed theme mode, brand accent presets, and Reset to Defaults.
+- **Phase 7 (Usability):** Added in-Settings **Jump to setting...** search bar and standardized tab labels (`Support Staff`, `Organization`, `Communications & SMS`, `ELARA AI`, `Account & Security`, `Billing & Subscription`, `Appearance`).
+
+### Identified Gaps & Follow-Ups
+1. **`OutreachSmsTest` (`api-key/regenerate`):** `test_api_key_regeneration_creates_active_internal_key` returns `423` because `password.confirm` middleware is active on `/api/outreach/api-key/regenerate`; update the test to seed `auth.password_confirmed_at` in session.
+2. **`ProfileTest` (Breeze Default):** Fails with `403` because `User::factory()->create()` has no active tenant/license for `license.active` middleware, and `/profile` now redirects to `/settings?tab=account`.
+3. **Phase 4 Optional Enhancements:** Active-session management and MFA controls are not yet implemented.
+4. **Phase 7 Optional Enhancements:** Unsaved-change warnings, per-section save state indicators, and a settings change-history/audit-log viewer UI remain deferred.
