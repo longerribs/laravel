@@ -6,11 +6,12 @@ description: Use when building, running or extending the AlphaConnect Autonomous
 # Skill: AI Software Factory (AlphaConnect)
 
 ## Canonical source
-Read and follow the master prompt before making architectural decisions:
+Read and follow the merged master prompt before making architectural decisions:
 
-- `@alphaconnect/.github/skills/AI  FACTORY.md`
+- `@alphaconnect/.github/skills/AI  FACTORY.md` — includes the Autonomous Coding & Independent Review Loop protocol in Section 16.
+- Companion verification source (same protocol): `@alphaconnect/.github/skills/Autonomous Coding & Independent Review Loop.md` / `.opencode/skills/autonomous-coding-loop/SKILL.md`.
 
-Note the double space in the filename (`AI  FACTORY.md`).
+Note the double space in the filename (`AI  FACTORY.md`). Calling `ai-factory` alone now loads both factory orchestration and the verification loop context.
 
 ## Existing components — coordinate, do not recreate
 

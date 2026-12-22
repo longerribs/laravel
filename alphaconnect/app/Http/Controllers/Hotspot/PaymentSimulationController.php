@@ -26,7 +26,11 @@ class PaymentSimulationController extends Controller
                 $query->where('is_hotspot_visible', true)->orWhereIn('access_type', ['hotspot', 'both']);
             })
             ->orderBy('price')
-            ->get(['id', 'tenant_id', 'name', 'price', 'duration_hours', 'data_limit_mb', 'billing_cycle', 'access_type']);
+            ->get([
+                'id', 'tenant_id', 'name', 'price', 'duration_hours', 'data_limit_mb',
+                'billing_cycle', 'access_type', 'time_policy', 'cumulative_quota_seconds',
+                'validity_seconds', 'shared_users',
+            ]);
 
         return Inertia::render('Hotspot/PaymentSimulation', [
             'sites' => $sites->map(fn (HotspotSite $site) => [
@@ -45,6 +49,10 @@ class PaymentSimulationController extends Controller
                 'data_limit_mb' => $plan->data_limit_mb ? (int) $plan->data_limit_mb : null,
                 'billing_cycle' => $plan->billing_cycle,
                 'access_type' => $plan->access_type,
+                'time_policy' => $plan->time_policy ?? 'fixed',
+                'cumulative_quota_seconds' => $plan->cumulative_quota_seconds,
+                'validity_seconds' => $plan->validity_seconds,
+                'shared_users' => (int) ($plan->shared_users ?: 1),
             ])->values(),
             'state' => $this->simulation->state($request),
         ]);

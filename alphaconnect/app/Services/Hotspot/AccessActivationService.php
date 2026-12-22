@@ -48,8 +48,29 @@ class AccessActivationService
 
         $access->starts_at = $access->starts_at ?: $now;
 
-        // Calculate expiration from plan (primary) or voucher (fallback)
-        if (! $access->expires_at) {
+        if ($access->isCumulative()) {
+            if (! config('hotspot.cumulative_packages_enabled', false)) {
+                throw new \RuntimeException('Cumulative Hotspot packages are disabled until deployment release checks pass.');
+            }
+
+            if ((int) $access->quota_seconds < 60
+                || (int) $access->validity_seconds < 60
+                || (int) $access->validity_seconds > 86400
+                || (int) $access->shared_users !== 1) {
+                throw new \RuntimeException("Cumulative access [{$access->id}] is missing valid purchase snapshots.");
+            }
+
+            $access->used_seconds = (int) ($access->used_seconds ?? 0);
+
+            if (! $access->valid_until) {
+                $access->valid_until = (clone $access->starts_at)->addSeconds((int) $access->validity_seconds);
+            }
+
+            if (! $access->expires_at) {
+                $access->expires_at = $access->valid_until;
+            }
+        } elseif (! $access->expires_at) {
+            // Calculate expiration from plan (primary) or voucher (fallback)
             $durationMinutes = 1440; // default: 24h fallback
 
             if ($access->plan && $access->plan->duration_hours) {

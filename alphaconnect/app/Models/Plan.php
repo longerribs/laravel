@@ -52,7 +52,10 @@ class Plan extends Model
         'data_limit_mb',
         'price',
         'billing_cycle',
+        'time_policy',
         'duration_hours',
+        'cumulative_quota_seconds',
+        'validity_seconds',
         'status',
         'is_public',
         'is_featured',
@@ -66,6 +69,8 @@ class Plan extends Model
         'speed_upload_mbps'   => 'integer',
         'data_limit_mb'       => 'integer',
         'duration_hours'      => 'integer',
+        'cumulative_quota_seconds' => 'integer',
+        'validity_seconds'         => 'integer',
         'is_public'           => 'boolean',
         'is_featured'         => 'boolean',
         'is_hotspot_visible'  => 'boolean',
@@ -74,6 +79,11 @@ class Plan extends Model
     // ─────────────────────────────────────────────────────────────
     // Centipid Billing Terminology Accessors
     // ─────────────────────────────────────────────────────────────
+
+    public function isCumulative(): bool
+    {
+        return ($this->time_policy ?? 'fixed') === 'cumulative';
+    }
 
     /**
      * Centipid: "package_type" alias for access_type

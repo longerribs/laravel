@@ -19,6 +19,7 @@ Artisan::command('inspire', function () {
 // Retries pending/provisioning accesses where the transaction is already 'completed'.
 // This is the fallback safety net for cases where the fast-path webhook activation failed.
 Schedule::command('hotspot:reconcile')->everyMinute();
+Schedule::command('hotspot:reconcile-accounting')->everyMinute();
 
 // Retry any SMS requests still left in a pending state after the inline fast-path attempt.
 // This keeps the service resilient without a persistent queue worker dependency.

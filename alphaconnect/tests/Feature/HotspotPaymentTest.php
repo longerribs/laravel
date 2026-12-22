@@ -323,4 +323,91 @@ class HotspotPaymentTest extends TestCase
             'status' => 'failed',
         ]);
     }
+
+    public function test_it_snapshots_cumulative_policy_on_stk_initiation(): void
+    {
+        config()->set('hotspot.cumulative_packages_enabled', true);
+
+        $plan = Plan::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Pay Cumulative 1Hr',
+            'access_type' => 'hotspot',
+            'shared_users' => 1,
+            'speed_download_mbps' => 5,
+            'speed_upload_mbps' => 5,
+            'price' => 50,
+            'billing_cycle' => 'custom',
+            'time_policy' => 'cumulative',
+            'duration_hours' => 1,
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'status' => 'active',
+            'is_hotspot_visible' => true,
+        ]);
+
+        Http::fake([
+            '*oauth/v1/generate*' => Http::response([
+                'access_token' => 'mock_token_12345',
+                'expires_in' => '3599',
+            ], 200),
+            '*mpesa/stkpush/v1/processrequest' => Http::response([
+                'MerchantRequestID' => 'MR-CUM-123',
+                'CheckoutRequestID' => 'ws_CO_CUM_123',
+                'ResponseCode' => '0',
+                'ResponseDescription' => 'Success. Request accepted for processing',
+                'CustomerMessage' => 'Success. Request accepted for processing',
+            ], 200),
+        ]);
+
+        $response = $this->postJson(route('hotspot.payment.initiate'), [
+            'site_code' => $this->site->site_code,
+            'plan_id' => $plan->id,
+            'msisdn' => '0712345679',
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertDatabaseHas('hotspot_accesses', [
+            'tenant_id' => $this->tenant->id,
+            'plan_id' => $plan->id,
+            'time_policy' => 'cumulative',
+            'quota_seconds' => 3600,
+            'used_seconds' => 0,
+            'validity_seconds' => 86400,
+            'shared_users' => 1,
+        ]);
+
+        $access = HotspotAccess::where('plan_id', $plan->id)->firstOrFail();
+        $this->assertSame('hotspot_access_'.$access->id, $access->username);
+    }
+
+    public function test_cumulative_stk_purchase_is_rejected_while_sales_gate_is_disabled(): void
+    {
+        config()->set('hotspot.cumulative_packages_enabled', false);
+
+        $plan = Plan::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Gate Disabled Cumulative',
+            'access_type' => 'hotspot',
+            'shared_users' => 1,
+            'speed_download_mbps' => 5,
+            'speed_upload_mbps' => 5,
+            'price' => 50,
+            'billing_cycle' => 'custom',
+            'time_policy' => 'cumulative',
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'status' => 'active',
+            'is_hotspot_visible' => true,
+        ]);
+
+        $this->postJson(route('hotspot.payment.initiate'), [
+            'site_code' => $this->site->site_code,
+            'plan_id' => $plan->id,
+            'msisdn' => '0712345679',
+        ])->assertStatus(422)
+            ->assertJsonPath('message', 'Cumulative Hotspot packages are not available at this location yet.');
+
+        $this->assertSame(0, TransActionKe::where('plan_id', $plan->id)->count());
+        $this->assertSame(0, HotspotAccess::where('plan_id', $plan->id)->count());
+    }
 }

@@ -69,7 +69,7 @@
                   <span v-if="plan.auto_tag" class="auto-tag" :class="tagClass(plan.auto_tag)">{{ plan.auto_tag }}</span>
                   <span class="portal-plan-copy">
                     <strong>{{ plan.name }}</strong>
-                    <small>{{ plan.duration_label || duration(plan) }} · {{ plan.data_limit_mb ? `${plan.data_limit_mb} MB` : 'Unlimited' }}</small>
+                    <small>{{ duration(plan) }} · {{ plan.data_limit_mb ? `${plan.data_limit_mb} MB` : 'Unlimited' }}</small>
                     <!-- Shared-users badge -->
                     <span v-if="plan.shared_users > 1" class="devices-badge">{{ plan.shared_users_label || `Up to ${plan.shared_users} Devices` }}</span>
                     <span v-else class="devices-badge single">1 Device</span>
@@ -257,7 +257,7 @@
                       <span class="pv-pkg-currency">KES</span>
                       <span class="pv-pkg-amount">{{ Number(plan.price).toFixed(0) }}</span>
                     </div>
-                    <p class="pv-pkg-duration">{{ plan.duration_label || duration(plan) }}</p>
+                    <p class="pv-pkg-duration">{{ duration(plan) }}</p>
 
                     <!-- Pills -->
                     <div class="pv-pills">
@@ -626,7 +626,14 @@ const showManualConnectButton = computed(() =>
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 function csrf() { return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''; }
-function duration(plan) { return plan.duration_hours ? `${plan.duration_hours}h` : (plan.billing_cycle || 'custom'); }
+function duration(plan) {
+  if (plan.time_policy === 'cumulative') {
+    const connectedMinutes = Number(plan.cumulative_quota_seconds || 0) / 60;
+    const validityHours = Number(plan.validity_seconds || 0) / 3600;
+    return `Connected ${connectedMinutes.toFixed(1)} min · valid within ${validityHours.toFixed(2)}h of activation`;
+  }
+  return plan.duration_label || (plan.duration_hours ? `${plan.duration_hours}h` : (plan.billing_cycle || 'custom'));
+}
 function tagClass(tag) {
   if (tag === 'BEST SELLER') return 'tag-best-seller';
   if (tag === 'POPULAR')     return 'tag-popular';

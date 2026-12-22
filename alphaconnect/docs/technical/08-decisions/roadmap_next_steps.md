@@ -165,7 +165,7 @@ The current form uses the existing guest layout and shared controls, but has not
 | Tenant API keys | [TenantApiKey.php](../../../app/Models/TenantApiKey.php) and [2026_11_07_000001_create_tenant_api_keys_table.php](../../../database/migrations/2026_11_07_000001_create_tenant_api_keys_table.php) exist | PARTIALLY READY | Hashing, prefixes, expiry, permission scopes, rate limits, key rotation | Extend the model to include `key_hash`, `scopes`, `expires_at`, `revoked_at`, `last_used_at`, `rate_limit` |
 | Key scopes and permissions | None found | NOT READY | Read-only vs read-write policy matrix | Add explicit permission model and policy checks |
 | Webhook registration | No generic tenant webhook registry found | NOT READY | `webhook_endpoints`, `webhook_events`, `webhook_deliveries` | Build a tenant-owned webhook registry with retries and status tracking |
-| HMAC verification | No request signing or secret validation found; inbound Daraja callbacks cannot be signed by Safaricom | NOT READY | Provider-appropriate auth: HMAC for signing providers, IP allowlist + secret URL + STK re-query for Daraja, replay protection | Verify inbound caller authenticity before processing any external callback |
+ | No request signing or secret validation found; inbound Daraja callbacks cannot be signed by Safaricom | NOT READY | Provider-appropriate auth: IP allowlist + secret URL + STK re-query for Daraja, replay protection | Verify inbound caller authenticity before processing any external callback |
 | Rate limiting | No API throttling layer in the app API routes | NOT READY | Per-key and per-tenant throttling | Add Laravel throttle plus custom per-key quotas |
 | Incremental sync | Some filters exist in controllers, but not an API-wide standard | PARTIALLY READY | `updated_since`, cursor pagination, sync tokens | Add a dedicated sync contract around `updated_since` and pagination |
 | External write operations | Wallet credit flow exists in [SmsApiController.php](../../../app/Modules/Outreach/Controllers/SmsApiController.php) | NOT READY | Policy-controlled financial writes, idempotency keys, audit trail | Require verified provider confirmation and explicit permissions before writes |
@@ -199,8 +199,7 @@ The current form uses the existing guest layout and shared controls, but has not
    - Record delivery status, attempts, and failure reasons.
 
 6. Outbound webhook signing and delivery security (not inbound M-Pesa)
-   - Use HMAC-SHA256 with a tenant-specific secret for webhooks **you send to tenants/integrators**.
-   - Do not attempt HMAC on inbound Safaricom Daraja callbacks; Daraja does not sign them. Authenticate those via IP allowlist, callback URL secret, and `queryStkPush()` re-verification.
+callbacks; Daraja does not sign them. Authenticate those via IP allowlist, callback URL secret, and `queryStkPush()` re-verification.
    - Include timestamp and nonce checks.
    - Reject stale or replayed events.
    - Log delivery history and allow manual retry.

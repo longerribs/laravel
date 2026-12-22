@@ -4,11 +4,10 @@ namespace App\Modules\Network\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\Plan;
-use App\Models\Tenant;
-use App\Models\TenantUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,28 +20,30 @@ class PackageController extends Controller
     protected function resolveTenantId(): int
     {
         $user = Auth::user();
+        abort_unless($user, 401);
 
-        // Try direct column first (some setups may have it)
-        if (!empty($user?->tenant_id)) {
-            return (int) $user->tenant_id;
-        }
+        $tenantId = (int) ($user->tenant_id ?? 0);
+        abort_if($tenantId < 1, 403, 'No active tenant membership is available for this account.');
 
-        // Look up via tenant_users pivot
-        $tenantUser = TenantUser::where('user_id', $user?->id)
-            ->where('status', 'active')
-            ->first();
+        return $tenantId;
+    }
 
-        if ($tenantUser) {
-            return (int) $tenantUser->tenant_id;
-        }
+    protected function scopePackageToTenant(Plan $package): Plan
+    {
+        return Plan::query()
+            ->where('tenant_id', $this->resolveTenantId())
+            ->whereKey($package->getKey())
+            ->firstOrFail();
+    }
 
-        // Last resort: first tenant in DB
-        $firstTenant = Tenant::first();
-        if ($firstTenant) {
-            return (int) $firstTenant->id;
-        }
-
-        throw new \RuntimeException('No tenant found for the authenticated user. Please contact your administrator.');
+    protected function validateCumulativePackage(array $attributes): void
+    {
+        Validator::make($attributes, [
+            'access_type' => 'required|in:hotspot',
+            'shared_users' => 'required|integer|in:1',
+            'cumulative_quota_seconds' => 'required|integer|min:60',
+            'validity_seconds' => 'required|integer|min:60|max:86400',
+        ])->validate();
     }
 
     public function index(Request $request): Response
@@ -139,6 +140,9 @@ class PackageController extends Controller
             'data_limit_mb' => 'nullable|integer|min:0',
             'price' => 'required|numeric|min:0',
             'billing_cycle' => 'required|in:hourly,daily,weekly,monthly,custom',
+            'time_policy' => 'sometimes|in:fixed,cumulative',
+            'cumulative_quota_seconds' => 'nullable|integer|min:60|required_if:time_policy,cumulative',
+            'validity_seconds' => 'nullable|integer|min:60|max:86400|required_if:time_policy,cumulative',
             'duration_hours' => 'nullable|integer|min:1',
             'status' => 'required|in:active,inactive',
             'is_public' => 'boolean',
@@ -147,6 +151,11 @@ class PackageController extends Controller
         ]);
 
         $data['shared_users'] = (int) ($data['shared_users'] ?? 1);
+        $data['time_policy'] = $data['time_policy'] ?? 'fixed';
+
+        if ($data['time_policy'] === 'cumulative') {
+            $this->validateCumulativePackage($data);
+        }
 
         $pppoePassword = $data['pppoe_password'] ?? null;
         unset($data['pppoe_password']);
@@ -190,6 +199,8 @@ class PackageController extends Controller
 
     public function update(Request $request, Plan $package): RedirectResponse
     {
+        $package = $this->scopePackageToTenant($package);
+
         $input = $request->all();
         if (isset($input['data_limit_mb']) && $input['data_limit_mb'] === '') {
             $input['data_limit_mb'] = null;
@@ -213,6 +224,9 @@ class PackageController extends Controller
             'data_limit_mb' => 'nullable|integer|min:0',
             'price' => 'sometimes|numeric|min:0',
             'billing_cycle' => 'sometimes|in:hourly,daily,weekly,monthly,custom',
+            'time_policy' => 'sometimes|in:fixed,cumulative',
+            'cumulative_quota_seconds' => 'nullable|integer|min:60|required_if:time_policy,cumulative',
+            'validity_seconds' => 'nullable|integer|min:60|max:86400|required_if:time_policy,cumulative',
             'duration_hours' => 'nullable|integer|min:1',
             'status' => 'sometimes|in:active,inactive',
             'is_public' => 'boolean',
@@ -222,6 +236,14 @@ class PackageController extends Controller
 
         if (isset($data['shared_users'])) {
             $data['shared_users'] = (int) $data['shared_users'];
+        }
+
+        $effective = array_merge(
+            $package->only(['access_type', 'time_policy', 'shared_users', 'cumulative_quota_seconds', 'validity_seconds']),
+            $data
+        );
+        if (($effective['time_policy'] ?? 'fixed') === 'cumulative') {
+            $this->validateCumulativePackage($effective);
         }
 
         $pppoePassword = $data['pppoe_password'] ?? null;
@@ -243,6 +265,8 @@ class PackageController extends Controller
 
     public function destroy(Plan $package): RedirectResponse
     {
+        $package = $this->scopePackageToTenant($package);
+
         if ($package->subscriptions()->exists() || $package->vouchers()->exists() || $package->tvDevices()->exists()) {
             return back()->with('error', 'This package is in use and cannot be deleted. Hide or retire it instead.');
         }
@@ -256,6 +280,8 @@ class PackageController extends Controller
 
     public function duplicate(Plan $package): RedirectResponse
     {
+        $package = $this->scopePackageToTenant($package);
+
         $clone = $package->replicate();
         $clone->name = $package->name . ' Copy';
         $clone->status = 'inactive';
@@ -266,6 +292,8 @@ class PackageController extends Controller
 
     public function toggleVisibility(Plan $package): RedirectResponse
     {
+        $package = $this->scopePackageToTenant($package);
+
         $package->update(['is_hotspot_visible' => ! $package->is_hotspot_visible]);
         app(\App\Services\Packages\PackageMetricService::class)->clearCache($package->tenant_id);
 

@@ -50,12 +50,30 @@ class AccessExpiryService
                         ->whereNotNull('expires_at')
                         ->where('expires_at', '<=', $now);
                 })
+                // Scope 1b: Active cumulative past valid_until or quota exhausted
+                    ->orWhere(function ($sub) use ($now) {
+                        $sub->where('status', 'active')
+                            ->where('time_policy', 'cumulative')
+                            ->where(function ($cum) use ($now) {
+                                $cum->where(function ($v) use ($now) {
+                                    $v->whereNotNull('valid_until')
+                                        ->where('valid_until', '<=', $now);
+                                })->orWhereRaw('used_seconds >= COALESCE(quota_seconds, 0)');
+                            });
+                    })
                 // Scope 2: Expired records with pending RADIUS revocation retry
                     ->orWhere(function ($sub) {
                         $sub->where('status', 'expired')
                             ->where(function ($metaQuery) {
                                 $metaQuery->where('meta', 'like', '%"radius_revocation_pending":true%')
                                     ->orWhere('meta', 'like', '%"radius_revocation_pending": true%');
+                            });
+                    })
+                    ->orWhere(function ($sub) {
+                        $sub->where('status', 'expired')
+                            ->where(function ($metaQuery) {
+                                $metaQuery->where('meta', 'like', '%"router_disconnect_pending":true%')
+                                    ->orWhere('meta', 'like', '%"router_disconnect_pending": true%');
                             });
                     })
                     ->orWhere(function ($sub) {
@@ -79,7 +97,13 @@ class AccessExpiryService
 
             // Re-check state immediately: guard against concurrency or simultaneous renewal/top-up
             if ($access->status === 'active') {
-                if (! $access->expires_at || $access->expires_at->isFuture()) {
+                $isCumulativeDue = $access->isCumulative() && (
+                    ($access->valid_until && ! $access->valid_until->isFuture())
+                    || ((int) $access->used_seconds >= (int) ($access->quota_seconds ?? 0))
+                );
+                $isFixedDue = $access->expires_at && ! $access->expires_at->isFuture();
+
+                if (! $isCumulativeDue && ! $isFixedDue) {
                     $stats['skipped']++;
 
                     continue;
@@ -94,6 +118,13 @@ class AccessExpiryService
 
                 // Transition status: active -> expired
                 $access->status = 'expired';
+                if ($access->isCumulative()) {
+                    $access->terminal_reason = ((int) $access->used_seconds >= (int) ($access->quota_seconds ?? 0))
+                        ? 'quota_exhausted'
+                        : 'validity_expired';
+                } else {
+                    $access->terminal_reason = 'expired';
+                }
                 $access->save();
                 $stats['expired']++;
 
@@ -124,8 +155,10 @@ class AccessExpiryService
                 $stats['failed']++;
             }
 
-            // Optional best-effort RouterOS operational eviction
-            $this->evictActiveRouterSession($access);
+            // RouterOS eviction is retried independently from RADIUS revocation.
+            if (! $this->evictActiveRouterSession($access)) {
+                $stats['failed']++;
+            }
         }
 
         return $stats;
@@ -135,34 +168,65 @@ class AccessExpiryService
      * Best-effort eviction of live active session on MikroTik RouterOS.
      * Catches and suppresses router/network exceptions so background cron never halts.
      */
-    protected function evictActiveRouterSession(HotspotAccess $access): void
+    protected function evictActiveRouterSession(HotspotAccess $access): bool
     {
-        if (! $this->sessionService) {
-            return;
+        $meta = is_array($access->meta) ? $access->meta : (json_decode($access->meta ?? '{}', true) ?: []);
+        $hasPendingRetry = ! empty($meta['router_disconnect_pending']);
+        $site = $access->site;
+        if ((! $this->sessionService || ! $site || ! $site->router)
+            && ! $access->isCumulative()
+            && ! $hasPendingRetry) {
+            return true;
         }
 
+        $meta['router_disconnect_pending'] = true;
+        $meta['router_disconnect_attempted_at'] = now()->toIso8601String();
+        $access->meta = json_encode($meta);
+        $access->save();
+
         try {
-            $site = $access->site;
-            if (! $site || ! $site->router) {
-                return;
+            if (! $this->sessionService || ! $site || ! $site->router
+                || (int) $site->tenant_id !== (int) $access->tenant_id
+                || ($access->router_id && (int) $site->router_id !== (int) $access->router_id)) {
+                throw new \RuntimeException('A verified site, router, and session service are required.');
             }
 
             $username = $access->username;
             if (! $username) {
-                return;
+                throw new \RuntimeException('Access has no RADIUS username.');
+            }
+            if ($access->isCumulative() && $username !== 'hotspot_access_'.$access->id) {
+                throw new \RuntimeException('Cumulative access does not have a unique per-access RADIUS username.');
             }
 
             $liveSessions = $this->sessionService->findByUsername($site, $username);
             foreach ($liveSessions as $session) {
-                $sessionId = $session['.id'] ?? null;
-                if ($sessionId) {
-                    $this->sessionService->disconnect($site, $sessionId);
-                    Log::info("Disconnected expired live session [{$sessionId}] on site [{$site->id}] for user [{$username}]");
+                if (($session['user'] ?? null) !== $username) {
+                    throw new \RuntimeException('RouterOS returned a session with a mismatched username.');
                 }
+                $sessionId = $session['.id'] ?? $session['id'] ?? null;
+                if (! is_string($sessionId) || $sessionId === '') {
+                    throw new \RuntimeException('RouterOS returned a matching session without a session ID.');
+                }
+                $this->sessionService->disconnect($site, $sessionId);
+                Log::info("Disconnected expired live session [{$sessionId}] on site [{$site->id}] for user [{$username}]");
             }
+
+            $meta = is_array($access->meta) ? $access->meta : (json_decode($access->meta ?? '{}', true) ?: []);
+            unset($meta['router_disconnect_pending'], $meta['router_disconnect_error'], $meta['router_disconnect_attempted_at']);
+            $access->meta = json_encode($meta);
+            $access->save();
+
+            return true;
         } catch (\Throwable $e) {
-            // Non-blocking best-effort: log debug/warning and continue
-            Log::debug("RouterOS live session eviction skipped for access [{$access->id}]: ".$e->getMessage());
+            $meta = is_array($access->meta) ? $access->meta : (json_decode($access->meta ?? '{}', true) ?: []);
+            $meta['router_disconnect_pending'] = true;
+            $meta['router_disconnect_error'] = $e->getMessage();
+            $access->meta = json_encode($meta);
+            $access->save();
+            Log::warning("RouterOS live session eviction pending for access [{$access->id}]: ".$e->getMessage());
+
+            return false;
         }
     }
 }

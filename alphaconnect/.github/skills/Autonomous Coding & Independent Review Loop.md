@@ -5,6 +5,8 @@ description: Enforces a strict, multi-turn, self-correcting engineering cycle ta
 
 # Skill: Autonomous Coding & Independent Review Loop (`/autonomous-coding-loop`)
 
+> **Shared context (merged):** This verification protocol is embedded in the canonical factory master prompt `@alphaconnect/.github/skills/AI  FACTORY.md` (Section 16). Load that companion file for orchestration, failure classification, persistent artifacts, repair and completion gates. When running inside the factory, factory persistence and reporting rules apply on top of this loop.
+
 ## Purpose
 Enforces a strict, multi-turn, self-correcting engineering cycle tailored for the **AlphaConnect (Laravel)** project. A Coding Sub-Agent iteratively writes code and runs tests, while an independent Reviewer Sub-Agent verifies the output against Laravel best practices, security standards, and project architecture. The loop executes autonomously and **will not stop** until the Reviewer issues an explicit approval sign-off or the maximum iteration threshold is hit.
 

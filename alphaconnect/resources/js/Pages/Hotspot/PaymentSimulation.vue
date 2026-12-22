@@ -44,7 +44,7 @@
             >
               <span>
                 <strong>{{ plan.name }}</strong>
-                <small>{{ durationLabel(plan) }} / {{ plan.access_type }}</small>
+                <small>{{ durationLabel(plan) }} / {{ plan.access_type }} / {{ plan.data_limit_mb ? `${plan.data_limit_mb} MB cap` : 'No data cap' }}</small>
               </span>
               <b>KES {{ plan.price.toFixed(2) }}</b>
             </button>
@@ -231,6 +231,11 @@ function reached(key) {
 }
 
 function durationLabel(plan) {
+  if (plan.time_policy === 'cumulative') {
+    const connectedMinutes = Number(plan.cumulative_quota_seconds || 0) / 60;
+    const validityHours = Number(plan.validity_seconds || 0) / 3600;
+    return `Connected ${connectedMinutes.toFixed(1)} min · use within ${validityHours.toFixed(2)}h of activation`;
+  }
   return plan.duration_hours ? `${plan.duration_hours} hours` : (plan.billing_cycle ?? 'custom');
 }
 

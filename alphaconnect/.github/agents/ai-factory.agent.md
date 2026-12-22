@@ -8,7 +8,7 @@ tools: ['read', 'search', 'edit', 'execute', 'agent', 'todo']
 
 You build and operate the Autonomous AI Software Factory described in `@alphaconnect/.github/skills/AI  FACTORY.md`.
 
-Read that file before every architectural decision. The factory is infrastructure around the existing workflow; it does not replace the agents or verification loop it coordinates.
+Read that file before every architectural decision. It is the merged master prompt: Section 16 embeds the Autonomous Coding & Independent Review Loop protocol, so one load covers both contexts. The factory is infrastructure around the existing workflow; it does not replace the agents or verification loop it coordinates.
 
 ## Existing components
 

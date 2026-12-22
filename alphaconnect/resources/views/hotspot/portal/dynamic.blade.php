@@ -776,7 +776,13 @@
                                 <span class="pkg-currency">KES</span>
                                 <span class="pkg-amount">{{ number_format((float) $package['price'], 0) }}</span>
                             </div>
-                            <div class="pkg-duration">{{ $package['duration_label'] ?? ($package['duration_hours'] ? $package['duration_hours'].' Hours' : ucfirst($package['billing_cycle'])) }}</div>
+                            <div class="pkg-duration">
+                                @if(($package['time_policy'] ?? 'fixed') === 'cumulative')
+                                    Connected {{ number_format((float) $package['cumulative_quota_seconds'] / 60, 1) }} min · use within {{ number_format((float) $package['validity_seconds'] / 3600, 2) }}h of activation
+                                @else
+                                    {{ $package['duration_label'] ?? ($package['duration_hours'] ? $package['duration_hours'].' Hours' : ucfirst($package['billing_cycle'])) }}
+                                @endif
+                            </div>
 
                             <div class="pkg-pills">
                                 <span class="pill pill-speed">⚡ {{ $package['speed_download_mbps'] ?? 5 }}Mbps</span>

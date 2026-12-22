@@ -59,6 +59,12 @@ class VoucherController extends Controller
         $tenantPackages = Plan::where('tenant_id', $tenantId)
             ->active()
             ->hotspot()
+            ->when(! config('hotspot.cumulative_packages_enabled', false), function ($query) {
+                $query->where(function ($policyQuery) {
+                    $policyQuery->whereNull('time_policy')
+                        ->orWhere('time_policy', '!=', 'cumulative');
+                });
+            })
             ->orderBy('name')
             ->get([
                 'id',
@@ -133,6 +139,10 @@ class VoucherController extends Controller
             return back()->with('error', 'Only Hotspot or dual-access packages can generate vouchers.');
         }
 
+        if ($package->isCumulative() && ! config('hotspot.cumulative_packages_enabled', false)) {
+            return back()->with('error', 'Cumulative Hotspot packages are not available for voucher sales yet.');
+        }
+
         do {
             $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
             $code = '';
@@ -151,7 +161,11 @@ class VoucherController extends Controller
             'price' => $package->price,
             'status' => 'available',
             'duration_minutes' => $package->duration_minutes,
+            'time_policy' => $package->time_policy ?? 'fixed',
+            'cumulative_quota_seconds' => $package->cumulative_quota_seconds,
+            'validity_seconds' => $package->validity_seconds,
             'data_limit_mb' => $package->data_limit_mb,
+            'shared_users' => $package->shared_users ?? 1,
             'used_by_customer_id' => null,
             'used_by_phone' => $data['sms_phone'] ?? null,
             'issued_at' => now(),

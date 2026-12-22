@@ -5,9 +5,10 @@ description: Use when building, running or extending the AlphaConnect Autonomous
 
 # AI Software Factory (AlphaConnect)
 
-Load the canonical master prompt before making architectural decisions:
+Load the merged canonical master prompt before making architectural decisions:
 
-- `@alphaconnect/.github/skills/AI  FACTORY.md`
+- `@alphaconnect/.github/skills/AI  FACTORY.md` — includes the Autonomous Coding & Independent Review Loop protocol in Section 16.
+- Companion verification source: `@alphaconnect/.github/skills/Autonomous Coding & Independent Review Loop.md`
 
 The factory is an orchestration and evidence layer around the existing project workflow. It does not replace the Planner, Coder, Reviewer or autonomous verification loop.
 

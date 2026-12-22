@@ -52,7 +52,11 @@
             <div>
               <div style="font-weight:700">{{ $p->name }}</div>
               <div style="font-size:12px;color:#9aa0b0">
-                {{ $p->duration_label ?? ($p->duration_hours ? $p->duration_hours . ' hours' : 'Standard') }}
+                @if(($p->time_policy ?? 'fixed') === 'cumulative')
+                  Connected {{ number_format((float) $p->cumulative_quota_seconds / 60, 1) }} min · use within {{ number_format((float) $p->validity_seconds / 3600, 2) }}h of activation
+                @else
+                  {{ $p->duration_label ?? ($p->duration_hours ? $p->duration_hours . ' hours' : 'Standard') }}
+                @endif
                 @if($p->data_limit_mb)
                   · {{ $p->data_limit_mb >= 1024 ? round($p->data_limit_mb/1024, 1).'GB' : $p->data_limit_mb.'MB' }}
                 @endif

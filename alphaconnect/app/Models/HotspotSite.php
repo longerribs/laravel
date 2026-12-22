@@ -128,6 +128,12 @@ class HotspotSite extends Model
                 ->where('status', 'active')
                 ->where('is_hotspot_visible', true)
                 ->whereIn('access_type', ['hotspot', 'both'])
+                ->when(! config('hotspot.cumulative_packages_enabled', false), function ($query) {
+                    $query->where(function ($policyQuery) {
+                        $policyQuery->whereNull('time_policy')
+                            ->orWhere('time_policy', '!=', 'cumulative');
+                    });
+                })
                 ->limit(12)
                 ->get();
 
@@ -142,6 +148,12 @@ class HotspotSite extends Model
                 ->where('status', 'active')
                 ->where('is_hotspot_visible', true)
                 ->whereIn('access_type', ['hotspot', 'both'])
+                ->when(! config('hotspot.cumulative_packages_enabled', false), function ($query) {
+                    $query->where(function ($policyQuery) {
+                        $policyQuery->whereNull('time_policy')
+                            ->orWhere('time_policy', '!=', 'cumulative');
+                    });
+                })
                 ->orderBy('price', 'asc')
                 ->limit(12)
                 ->get();
@@ -157,6 +169,9 @@ class HotspotSite extends Model
                 'price' => (float) $plan->price,
                 'currency' => 'KES',
                 'duration_hours' => (int) ($plan->duration_hours ?? 0),
+                'time_policy' => $plan->time_policy ?? 'fixed',
+                'cumulative_quota_seconds' => $plan->cumulative_quota_seconds ? (int) $plan->cumulative_quota_seconds : null,
+                'validity_seconds' => $plan->validity_seconds ? (int) $plan->validity_seconds : null,
                 'duration_label' => $plan->duration_label,
                 'data_limit_mb' => $plan->data_limit_mb ? (int) $plan->data_limit_mb : null,
                 'billing_cycle' => $plan->billing_cycle ?? 'custom',
@@ -174,6 +189,12 @@ class HotspotSite extends Model
             ->where('status', 'active')
             ->where('is_hotspot_visible', true)
             ->where('access_type', 'tv')
+            ->when(! config('hotspot.cumulative_packages_enabled', false), function ($query) {
+                $query->where(function ($policyQuery) {
+                    $policyQuery->whereNull('time_policy')
+                        ->orWhere('time_policy', '!=', 'cumulative');
+                });
+            })
             ->orderBy('price', 'asc')
             ->get();
 
@@ -186,6 +207,9 @@ class HotspotSite extends Model
                 'price' => (float) $plan->price,
                 'currency' => 'KES',
                 'duration_hours' => (int) ($plan->duration_hours ?? 0),
+                'time_policy' => $plan->time_policy ?? 'fixed',
+                'cumulative_quota_seconds' => $plan->cumulative_quota_seconds ? (int) $plan->cumulative_quota_seconds : null,
+                'validity_seconds' => $plan->validity_seconds ? (int) $plan->validity_seconds : null,
                 'duration_label' => $plan->duration_label,
                 'data_limit_mb' => $plan->data_limit_mb ? (int) $plan->data_limit_mb : null,
                 'billing_cycle' => $plan->billing_cycle ?? 'custom',

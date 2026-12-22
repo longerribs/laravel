@@ -109,4 +109,71 @@ class PaymentSimulationTest extends TestCase
         $this->assertSame(0, DB::table('payments')->count());
         $this->assertSame(0, DB::table('hotspot_accesses')->count());
     }
+
+    public function test_it_simulates_cumulative_package_lifecycle(): void
+    {
+        config()->set('hotspot.cumulative_packages_enabled', false);
+
+        $tenant = \App\Models\Tenant::create([
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'name' => 'Sim Cum Tenant',
+            'slug' => 'sim-cum-' . uniqid(),
+            'status' => 'active',
+        ]);
+
+        $site = \App\Models\HotspotSite::create([
+            'tenant_id' => $tenant->id,
+            'site_code' => 'SIMCUM1',
+            'name' => 'Sim Cum Site',
+            'is_active' => true,
+        ]);
+
+        $plan = \App\Models\Plan::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Sim Cumulative 1Hr',
+            'access_type' => 'hotspot',
+            'shared_users' => 1,
+            'speed_download_mbps' => 5,
+            'speed_upload_mbps' => 5,
+            'price' => 50,
+            'billing_cycle' => 'custom',
+            'time_policy' => 'cumulative',
+            'duration_hours' => 1,
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'status' => 'active',
+            'is_hotspot_visible' => true,
+        ]);
+
+        $this->actingAs(User::factory()->create(['email_verified_at' => now()]));
+        $this->get(route('hotspot.payment.simulation'), ['X-Inertia' => 'true'])
+            ->assertOk()
+            ->assertJsonPath('props.plans.0.time_policy', 'cumulative')
+            ->assertJsonPath('props.plans.0.cumulative_quota_seconds', 3600)
+            ->assertJsonPath('props.plans.0.validity_seconds', 86400);
+
+        $start = $this->postJson(route('hotspot.payment.simulation.start'), [
+            'site_code' => $site->site_code,
+            'plan_id' => $plan->id,
+            'msisdn' => '254711486335',
+            'outcome' => 'success',
+        ])->assertOk()
+            ->assertJsonPath('state', 'pending')
+            ->assertJsonPath('plan.time_policy', 'cumulative')
+            ->assertJsonPath('plan.cumulative_quota_seconds', 3600)
+            ->assertJsonPath('plan.validity_seconds', 86400)
+            ->assertJsonPath('plan.shared_users', 1)
+            ->json();
+
+        $this->assertStringContainsString('Connected quota: 60.0 minutes', $start['sms_credentials']['text']);
+        $this->assertStringContainsString('Use by:', $start['sms_credentials']['text']);
+
+        foreach (range(1, 4) as $step) {
+            $response = $this->postJson(route('hotspot.payment.simulation.advance'));
+        }
+
+        $response->assertJsonPath('state', 'handoff_ready');
+        $this->assertSame(0, DB::table('payments')->count());
+        $this->assertSame(0, DB::table('hotspot_accesses')->count());
+    }
 }

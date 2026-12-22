@@ -16,13 +16,20 @@ class HotspotAccess extends Model
 
     protected $fillable = [
         'tenant_id', 'customer_id', 'site_id', 'router_id', 'plan_id', 'voucher_id', 'transaction_id',
-        'username', 'msisdn', 'access_type', 'status', 'starts_at', 'expires_at', 'data_limit_mb',
+        'username', 'msisdn', 'access_type', 'time_policy', 'status', 'terminal_reason',
+        'starts_at', 'expires_at', 'quota_seconds', 'used_seconds', 'validity_seconds', 'valid_until',
+        'data_limit_mb', 'shared_users',
         'meta', 'encrypted_radius_password', 'sms_expiry_notified_at', 'sms_expiry_sms_request_id',
     ];
 
     protected $casts = [
         'starts_at' => 'datetime',
         'expires_at' => 'datetime',
+        'valid_until' => 'datetime',
+        'quota_seconds' => 'integer',
+        'used_seconds' => 'integer',
+        'validity_seconds' => 'integer',
+        'shared_users' => 'integer',
         'sms_expiry_notified_at' => 'datetime',
     ];
 
@@ -64,6 +71,32 @@ class HotspotAccess extends Model
     public function smsExpiryRequest(): BelongsTo
     {
         return $this->belongsTo(\App\Models\SmsRequest::class, 'sms_expiry_sms_request_id');
+    }
+
+    public function accountingSessions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(HotspotAccountingSession::class, 'hotspot_access_id');
+    }
+
+    public function isCumulative(): bool
+    {
+        return ($this->time_policy ?? 'fixed') === 'cumulative';
+    }
+
+    public function remainingSeconds(): int
+    {
+        if (! $this->isCumulative()) {
+            if (! $this->expires_at) {
+                return 0;
+            }
+
+            return max(0, (int) now()->diffInSeconds($this->expires_at, false));
+        }
+
+        $quota = (int) ($this->quota_seconds ?? 0);
+        $used = (int) ($this->used_seconds ?? 0);
+
+        return max(0, $quota - $used);
     }
 
     /**

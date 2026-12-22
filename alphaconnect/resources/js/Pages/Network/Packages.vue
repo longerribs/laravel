@@ -32,6 +32,11 @@ const form = useForm({
     data_limit_mb: '',
     price: '',
     billing_cycle: 'monthly',
+    time_policy: 'fixed',
+    cumulative_quota_hours: 1,
+    validity_hours: 24,
+    cumulative_quota_seconds: 3600,
+    validity_seconds: 86400,
     duration_hours: 720,
     status: 'active',
     is_public: true,
@@ -88,6 +93,16 @@ const durationPreview = computed(() => {
     return `${hours} Hours (~${days} Days)`;
 });
 
+const isCumulativeHotspot = computed(() => form.access_type === 'hotspot' && form.time_policy === 'cumulative');
+
+watch(isCumulativeHotspot, (enabled) => {
+    if (enabled) form.shared_users = 1;
+});
+
+watch(() => form.access_type, (accessType) => {
+    if (accessType !== 'hotspot') form.time_policy = 'fixed';
+});
+
 const fupPreview = computed(() => {
     const mb = Number(form.data_limit_mb);
     if (!mb || mb <= 0) return 'Unlimited / No FUP cap';
@@ -111,6 +126,11 @@ const openCreateModal = () => {
     form.data_limit_mb = '';
     form.price = '';
     form.billing_cycle = 'monthly';
+    form.time_policy = 'fixed';
+    form.cumulative_quota_hours = 1;
+    form.validity_hours = 24;
+    form.cumulative_quota_seconds = 3600;
+    form.validity_seconds = 86400;
     form.duration_hours = 720;
     form.status = 'active';
     form.is_public = true;
@@ -132,6 +152,14 @@ const openEditModal = (pkg) => {
     form.data_limit_mb = pkg.data_limit_mb || '';
     form.price = pkg.price;
     form.billing_cycle = pkg.billing_cycle;
+    form.time_policy = pkg.time_policy || 'fixed';
+    if (form.access_type === 'hotspot' && form.time_policy === 'cumulative') {
+        form.shared_users = 1;
+    }
+    form.cumulative_quota_hours = pkg.cumulative_quota_seconds ? Number((pkg.cumulative_quota_seconds / 3600).toFixed(2)) : 1;
+    form.validity_hours = pkg.validity_seconds ? Number((pkg.validity_seconds / 3600).toFixed(2)) : 24;
+    form.cumulative_quota_seconds = pkg.cumulative_quota_seconds || 3600;
+    form.validity_seconds = pkg.validity_seconds || 86400;
     form.duration_hours = pkg.duration_hours || '';
     form.status = pkg.status;
     form.is_public = Boolean(pkg.is_public);
@@ -147,6 +175,10 @@ const closeModal = () => {
 };
 
 const submitForm = () => {
+    if (form.access_type === 'hotspot' && form.time_policy === 'cumulative') {
+        form.cumulative_quota_seconds = Math.round(Number(form.cumulative_quota_hours || 0) * 3600);
+        form.validity_seconds = Math.round(Number(form.validity_hours || 0) * 3600);
+    }
     if (editing.value) {
         form.put(route('packages.update', editing.value.id), {
             preserveScroll: true,
@@ -320,7 +352,13 @@ const filterByStatus = (status) => {
                                 <div class="flex items-center gap-2 mt-1.5 text-[11px] text-slate-400 flex-wrap font-medium">
                                     <span>{{ pkg.speed_download_mbps }}/{{ pkg.speed_upload_mbps }} Mbps</span>
                                     <span>·</span>
-                                    <span>{{ pkg.duration_label }}</span>
+                                    <span v-if="pkg.time_policy === 'cumulative'" class="text-sky-300">
+                                        Connected time {{ Math.round((pkg.cumulative_quota_seconds || 0) / 60) }}m · use within {{ Math.round((pkg.validity_seconds || 0) / 3600) }}h of activation
+                                    </span>
+                                    <span v-else>{{ pkg.duration_label }}</span>
+                                    <span v-if="pkg.time_policy === 'cumulative'" class="text-slate-400">
+                                        · {{ pkg.data_limit_mb ? `${pkg.data_limit_mb} MB data cap` : 'no data cap' }}
+                                    </span>
 
                                     <!-- Access Type Badge -->
                                     <span class="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-700 text-[9px] font-extrabold uppercase"
@@ -345,7 +383,10 @@ const filterByStatus = (status) => {
                             <!-- Price Column -->
                             <td class="px-5 py-4 whitespace-nowrap">
                                 <div class="font-black text-amber-400 text-sm">KES {{ Number(pkg.price).toLocaleString() }}</div>
-                                <div class="text-[11px] text-slate-400 mt-0.5">{{ pkg.duration_label }}</div>
+                                <div v-if="pkg.time_policy === 'cumulative'" class="text-[11px] text-sky-300 mt-0.5">
+                                    Connected time {{ Math.round((pkg.cumulative_quota_seconds || 0) / 60) }}m · valid for {{ Math.round((pkg.validity_seconds || 0) / 3600) }}h from activation
+                                </div>
+                                <div v-else class="text-[11px] text-slate-400 mt-0.5">{{ pkg.duration_label }}</div>
                             </td>
 
                             <!-- Sold This Month Column matching auto.png -->
@@ -454,14 +495,16 @@ const filterByStatus = (status) => {
                             </span>
                         </div>
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2.5">
-                            <button v-for="preset in sharedUsersPresets" :key="preset.count" type="button" @click="applySharedPreset(preset)"
+                            <button v-for="preset in sharedUsersPresets" :key="preset.count" type="button" @click="applySharedPreset(preset)" :disabled="isCumulativeHotspot"
                                 class="px-2.5 py-2 rounded-xl text-xs font-extrabold border transition-all text-center"
-                                :class="form.shared_users === preset.count ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md shadow-amber-500/20' : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'">
+                                :class="[form.shared_users === preset.count ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md shadow-amber-500/20' : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700', isCumulativeHotspot ? 'opacity-50 cursor-not-allowed' : '']">
                                 {{ preset.label }}
                             </button>
                         </div>
-                        <input v-model.number="form.shared_users" type="number" min="1" max="100" placeholder="Custom device count (e.g. 1, 2, 4)" class="oled-input w-full text-xs font-mono" />
-                        <span class="text-[10px] text-slate-500 mt-1 block">Each account can be used on up to this many devices at the same time.</span>
+                        <input v-model.number="form.shared_users" type="number" min="1" :max="isCumulativeHotspot ? 1 : 100" :disabled="isCumulativeHotspot" placeholder="Custom device count (e.g. 1, 2, 4)" class="oled-input w-full text-xs font-mono" />
+                        <span class="text-[10px] text-slate-500 mt-1 block">
+                            {{ isCumulativeHotspot ? 'Cumulative packages allow one connected device at a time in v1.' : 'Each account can be used on up to this many devices at the same time.' }}
+                        </span>
                     </div>
 
                     <!-- Speed Quick Presets -->
@@ -499,8 +542,8 @@ const filterByStatus = (status) => {
                         <input v-model.number="form.price" type="number" min="0" step="0.01" required placeholder="e.g. 100" class="oled-input mt-1 w-full font-bold text-amber-400" :class="{ 'border-rose-500': form.errors.price }" />
                     </div>
 
-                    <!-- Billing Cycle -->
-                    <div>
+                    <!-- Billing Cycle (Fixed policy only) -->
+                    <div v-if="form.access_type !== 'hotspot' || form.time_policy !== 'cumulative'">
                         <label class="text-xs font-bold uppercase tracking-wide text-slate-400">Billing Cycle <span class="text-rose-400">*</span></label>
                         <select v-model="form.billing_cycle" class="oled-input mt-1 w-full" :class="{ 'border-rose-500': form.errors.billing_cycle }">
                             <option value="hourly">Hourly (1 Hour)</option>
@@ -511,8 +554,34 @@ const filterByStatus = (status) => {
                         </select>
                     </div>
 
+                    <!-- Time Policy (Hotspot only) -->
+                    <div v-if="form.access_type === 'hotspot'">
+                        <label class="text-xs font-bold uppercase tracking-wide text-slate-400">Time Policy</label>
+                        <select v-model="form.time_policy" class="oled-input mt-1 w-full" :class="{ 'border-rose-500': form.errors.time_policy }">
+                            <option value="fixed">Fixed Validity (Wall-clock)</option>
+                            <option value="cumulative">Metered Package (Cumulative Connected Time)</option>
+                        </select>
+                        <p v-if="form.errors.time_policy" class="mt-1 text-xs text-rose-400">{{ form.errors.time_policy }}</p>
+                    </div>
+
+                    <!-- Cumulative Quota & Hard Validity (in Hours, decimals allowed) -->
+                    <div v-if="form.access_type === 'hotspot' && form.time_policy === 'cumulative'" class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="text-xs font-bold uppercase tracking-wide text-slate-400">Connected Quota (Hours) <span class="text-rose-400">*</span></label>
+                            <input v-model.number="form.cumulative_quota_hours" type="number" step="0.01" min="0.02" required placeholder="e.g. 1.5" class="oled-input mt-1 w-full" :class="{ 'border-rose-500': form.errors.cumulative_quota_seconds }" />
+                            <p class="mt-1 text-[11px] text-slate-500">Decimals allowed (1.5 = 1h 30m)</p>
+                            <p v-if="form.errors.cumulative_quota_seconds" class="mt-1 text-xs text-rose-400">{{ form.errors.cumulative_quota_seconds }}</p>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold uppercase tracking-wide text-slate-400">Hard Validity (Hours) <span class="text-rose-400">*</span></label>
+                            <input v-model.number="form.validity_hours" type="number" step="0.01" min="0.02" max="24" required placeholder="e.g. 24" class="oled-input mt-1 w-full" :class="{ 'border-rose-500': form.errors.validity_seconds }" />
+                            <p class="mt-1 text-[11px] text-slate-500">Max 24 hours from activation</p>
+                            <p v-if="form.errors.validity_seconds" class="mt-1 text-xs text-rose-400">{{ form.errors.validity_seconds }}</p>
+                        </div>
+                    </div>
+
                     <!-- Duration Hours -->
-                    <div>
+                    <div v-if="!isCumulativeHotspot">
                         <div class="flex items-center justify-between">
                             <label class="text-xs font-bold uppercase tracking-wide text-slate-400">Duration (Hours)</label>
                             <span v-if="durationPreview" class="text-[10px] font-bold text-amber-400">{{ durationPreview }}</span>

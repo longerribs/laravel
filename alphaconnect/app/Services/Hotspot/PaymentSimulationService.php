@@ -22,8 +22,23 @@ class PaymentSimulationService
 
         $username = 'hs_' . ($site->tenant_id ?? 1) . '_' . rand(100, 999);
         $mockPassword = Str::random(10);
+        $timePolicy = $plan->time_policy ?? 'fixed';
         $durationHours = (int) ($plan->duration_hours ?? 24);
-        $expiresAt = now()->addHours($durationHours)->format('d-M H:i');
+        $validitySeconds = $plan->validity_seconds ? (int) $plan->validity_seconds : null;
+        $expiresAt = $timePolicy === 'cumulative' && $validitySeconds
+            ? now()->addSeconds($validitySeconds)->format('d-M H:i')
+            : ($timePolicy === 'cumulative' ? 'Not configured' : now()->addHours($durationHours)->format('d-M H:i'));
+        $cumulativeQuotaSeconds = $plan->cumulative_quota_seconds
+            ? (int) $plan->cumulative_quota_seconds
+            : null;
+        $connectedQuotaLabel = $cumulativeQuotaSeconds !== null
+            ? number_format((float) $cumulativeQuotaSeconds / 60, 1)
+            : 'Not configured';
+        $credentialText = $timePolicy === 'cumulative'
+            ? "AlphaConnect: Payment received! Wi-Fi Username: {$username}, Password: {$mockPassword}. Connected quota: "
+                .$connectedQuotaLabel
+                .' minutes. Use by: '.$expiresAt.'.'
+            : "AlphaConnect: Payment received! Wi-Fi Username: {$username}, Password: {$mockPassword}. Valid until: {$expiresAt}.";
 
         $state = [
             'state' => 'pending',
@@ -35,6 +50,10 @@ class PaymentSimulationService
                 'currency' => 'KES',
                 'duration_hours' => $durationHours,
                 'data_limit_mb' => $plan->data_limit_mb ? (int) $plan->data_limit_mb : null,
+                'time_policy' => $timePolicy,
+                'cumulative_quota_seconds' => $cumulativeQuotaSeconds,
+                'validity_seconds' => $validitySeconds,
+                'shared_users' => (int) ($plan->shared_users ?: 1),
             ],
             'site' => [
                 'id' => $site->id,
@@ -57,7 +76,7 @@ class PaymentSimulationService
                 'username' => $username,
                 'password' => $mockPassword,
                 'expires_at' => $expiresAt,
-                'text' => "AlphaConnect: Payment received! Wi-Fi Username: {$username}, Password: {$mockPassword}. Valid until: {$expiresAt}.",
+                'text' => $credentialText,
             ],
             'router' => [
                 'hotspot_server_name' => $site->hotspot_server_name ?: 'hotspot1',

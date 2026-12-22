@@ -22,6 +22,13 @@ class HotspotRadiusSyncService
      */
     public function sync(HotspotAccess $access): void
     {
+        if ($access->isCumulative()) {
+            $expectedUsername = 'hotspot_access_'.$access->id;
+            if ($access->username !== $expectedUsername || (int) $access->shared_users !== 1) {
+                throw new RuntimeException('Cumulative access must use its unique per-access RADIUS identity and one-session limit.');
+            }
+        }
+
         // 1. Resolve or generate a stable username tied to customer identity
         if (! $access->username) {
             $customer = $access->customer;
@@ -51,7 +58,9 @@ class HotspotRadiusSyncService
                 ['op' => ':=', 'value' => $password]
             );
 
-            $sharedUsers = (int) ($access->plan?->shared_users ?: 1);
+            $sharedUsers = $access->isCumulative()
+                ? (int) $access->shared_users
+                : (int) ($access->plan?->shared_users ?: 1);
             $radius->table('radcheck')->updateOrInsert(
                 ['username' => $username, 'attribute' => 'Simultaneous-Use'],
                 ['op' => ':=', 'value' => (string) max(1, $sharedUsers)]
@@ -95,6 +104,18 @@ class HotspotRadiusSyncService
     public function deactivateAccess(HotspotAccess $access): bool
     {
         $username = $access->username;
+        if ($access->isCumulative() && $username !== 'hotspot_access_'.$access->id) {
+            Log::error("Cumulative RADIUS deactivation refused for access [{$access->id}] with a non-unique username.");
+            $meta = is_array($access->meta) ? $access->meta : (json_decode($access->meta ?? '{}', true) ?: []);
+            $meta['radius_revocation_pending'] = true;
+            $meta['revocation_error'] = 'Cumulative access does not have a unique per-access RADIUS username.';
+            $meta['revocation_attempted_at'] = Carbon::now()->toIso8601String();
+            $access->meta = json_encode($meta);
+            $access->save();
+
+            return false;
+        }
+
         if (! $username) {
             $customer = $access->customer;
             $username = $customer?->username ?: ($customer?->account_number ?: ('hs_'.($access->tenant_id ?? 0).'_'.$access->id));
@@ -103,6 +124,25 @@ class HotspotRadiusSyncService
         $meta = is_array($access->meta) ? $access->meta : (json_decode($access->meta ?? '{}', true) ?: []);
 
         try {
+            $activeSibling = $access->isCumulative()
+                ? null
+                : HotspotAccess::query()
+                    ->where('tenant_id', $access->tenant_id)
+                    ->where('username', $username)
+                    ->where('id', '!=', $access->id)
+                    ->where('status', 'active')
+                    ->latest('id')
+                    ->first();
+
+            if ($activeSibling) {
+                $this->sync($activeSibling);
+                unset($meta['radius_revocation_pending'], $meta['revocation_error'], $meta['revocation_attempted_at']);
+                $access->meta = json_encode($meta);
+                $access->save();
+
+                return true;
+            }
+
             $radius = DB::connection('radius');
             $radius->table('radcheck')->where('username', $username)->delete();
             $radius->table('radreply')->where('username', $username)->delete();
@@ -123,27 +163,6 @@ class HotspotRadiusSyncService
             $meta['revocation_attempted_at'] = Carbon::now()->toIso8601String();
             $access->meta = json_encode($meta);
             $access->save();
-
-            return false;
-        }
-    }
-
-    /**
-     * Remove all RADIUS authorization for a given username (on expiry/cancellation).
-     */
-    public function deactivate(string $username): bool
-    {
-        try {
-            $radius = DB::connection('radius');
-            $radius->table('radcheck')->where('username', $username)->delete();
-            $radius->table('radreply')->where('username', $username)->delete();
-            $radius->table('radusergroup')->where('username', $username)->delete();
-
-            Log::info("RADIUS deactivated: username=[{$username}]");
-
-            return true;
-        } catch (\Throwable $e) {
-            Log::error("RADIUS deactivation error for [{$username}]: ".$e->getMessage());
 
             return false;
         }
@@ -178,8 +197,7 @@ class HotspotRadiusSyncService
     {
         $replies = [];
 
-        // Dynamic Session-Timeout: seconds remaining from now until expires_at
-        if ($access->expires_at) {
+        if (! $access->isCumulative() && $access->expires_at) {
             $secondsRemaining = max(0, (int) Carbon::now()->diffInSeconds($access->expires_at, false));
             $replies[] = [
                 'attribute' => 'Session-Timeout',

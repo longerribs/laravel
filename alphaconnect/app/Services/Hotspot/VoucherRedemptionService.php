@@ -72,6 +72,11 @@ class VoucherRedemptionService
                 return ['success' => false, 'message' => 'The plan associated with this voucher is no longer active.'];
             }
 
+            if (($voucher->time_policy ?? 'fixed') === 'cumulative'
+                && ! config('hotspot.cumulative_packages_enabled', false)) {
+                return ['success' => false, 'message' => 'Cumulative Hotspot packages are not available for redemption yet.'];
+            }
+
             $now = Carbon::now();
 
             // Create or resolve customer if phone provided
@@ -117,9 +122,19 @@ class VoucherRedemptionService
                 'username' => $customerUsername ?: $voucher->code,
                 'msisdn' => $normalizedPhone,
                 'access_type' => 'voucher',
+                'time_policy' => $voucher->time_policy ?? 'fixed',
                 'status' => 'pending',
+                'quota_seconds' => $voucher->cumulative_quota_seconds,
+                'used_seconds' => 0,
+                'validity_seconds' => $voucher->validity_seconds,
                 'data_limit_mb' => $voucher->data_limit_mb,
+                'shared_users' => $voucher->shared_users ?? 1,
             ]);
+
+            if ($access->isCumulative()) {
+                $access->username = 'hotspot_access_'.$access->id;
+                $access->save();
+            }
 
             // Activate and synchronize with FreeRADIUS
             $activationResult = $this->activationService->activate($access);

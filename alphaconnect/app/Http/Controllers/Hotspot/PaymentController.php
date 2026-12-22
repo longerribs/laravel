@@ -93,6 +93,13 @@ class PaymentController extends Controller
             ], 422);
         }
 
+        if ($plan->isCumulative() && ! config('hotspot.cumulative_packages_enabled', false)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cumulative Hotspot packages are not available at this location yet.',
+            ], 422);
+        }
+
         if ($plan->access_type === 'tv' && empty($tvMac)) {
             return response()->json([
                 'success' => false,
@@ -154,9 +161,19 @@ class PaymentController extends Controller
                     'username' => $customer->username ?: $customer->account_number,
                     'msisdn' => $phone,
                     'access_type' => 'mpesa',
+                    'time_policy' => $plan->time_policy ?? 'fixed',
                     'status' => 'pending',
+                    'quota_seconds' => $plan->cumulative_quota_seconds,
+                    'used_seconds' => 0,
+                    'validity_seconds' => $plan->validity_seconds,
                     'data_limit_mb' => $plan->data_limit_mb,
+                    'shared_users' => $plan->shared_users ?? 1,
                 ]);
+
+                if ($access->isCumulative()) {
+                    $access->username = 'hotspot_access_'.$access->id;
+                    $access->save();
+                }
 
                 $transaction->hotspot_access_id = $access->id;
                 $transaction->save();

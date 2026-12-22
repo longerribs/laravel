@@ -133,14 +133,32 @@ class PackageAndPortalOverhaulTest extends TestCase
             'is_hotspot_visible' => false,
         ]);
 
-        // Attach both to theme
-        $this->theme->packages()->sync([$visiblePlan->id, $hiddenPlan->id]);
+        $cumulativePlan = Plan::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Metered 1 Hour',
+            'access_type' => 'hotspot',
+            'shared_users' => 1,
+            'speed_download_mbps' => 5,
+            'speed_upload_mbps' => 2,
+            'price' => 40.00,
+            'billing_cycle' => 'custom',
+            'duration_hours' => 24,
+            'time_policy' => 'cumulative',
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'status' => 'active',
+            'is_hotspot_visible' => true,
+        ]);
+
+        // Attach plans to theme
+        $this->theme->packages()->sync([$visiblePlan->id, $hiddenPlan->id, $cumulativePlan->id]);
 
         $config = $this->site->resolvePortalConfig();
 
         $packageIds = collect($config['packages'])->pluck('id')->all();
         $this->assertContains($visiblePlan->id, $packageIds);
         $this->assertNotContains($hiddenPlan->id, $packageIds, 'Hidden package must not appear in portal packages list');
+        $this->assertNotContains($cumulativePlan->id, $packageIds, 'Cumulative sales stay hidden until the release gate is enabled');
     }
 
     /**
@@ -382,6 +400,36 @@ class PackageAndPortalOverhaulTest extends TestCase
         $response->assertJsonPath('can_autoconnect', true);
         $response->assertJsonPath('package_name', 'Premium Unlimited');
         $response->assertJsonPath('username', 'user_auto_test');
+    }
+
+    public function test_can_create_cumulative_hotspot_package(): void
+    {
+        $plan = Plan::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Cumulative 1Hr',
+            'access_type' => 'hotspot',
+            'shared_users' => 1,
+            'speed_download_mbps' => 10,
+            'speed_upload_mbps' => 5,
+            'price' => 100,
+            'billing_cycle' => 'custom',
+            'time_policy' => 'cumulative',
+            'duration_hours' => 1,
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'status' => 'active',
+            'is_hotspot_visible' => true,
+        ]);
+
+        $this->assertTrue($plan->isCumulative());
+        $this->assertDatabaseHas('plans', [
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Cumulative 1Hr',
+            'time_policy' => 'cumulative',
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'shared_users' => 1,
+        ]);
     }
 }
 

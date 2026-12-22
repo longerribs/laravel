@@ -207,4 +207,50 @@ class HotspotPortalConfigTest extends TestCase
 
         $response->assertStatus(404);
     }
+
+    public function test_it_exposes_cumulative_time_policy_fields_in_portal_config(): void
+    {
+        config()->set('hotspot.cumulative_packages_enabled', true);
+
+        $tenant = \App\Models\Tenant::create([
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'name' => 'Portal Cum Tenant',
+            'slug' => 'portal-cum-' . uniqid(),
+            'status' => 'active',
+        ]);
+
+        $site = \App\Models\HotspotSite::create([
+            'tenant_id' => $tenant->id,
+            'site_code' => 'CUMSITE1',
+            'name' => 'Cumulative Site',
+            'brand_name' => 'Cumulative Brand',
+            'is_active' => true,
+        ]);
+
+        $plan = \App\Models\Plan::create([
+            'tenant_id' => $tenant->id,
+            'name' => '1Hr Cumulative',
+            'access_type' => 'hotspot',
+            'shared_users' => 1,
+            'speed_download_mbps' => 5,
+            'speed_upload_mbps' => 5,
+            'price' => 50,
+            'billing_cycle' => 'custom',
+            'time_policy' => 'cumulative',
+            'duration_hours' => 1,
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'status' => 'active',
+            'is_hotspot_visible' => true,
+        ]);
+
+        $response = $this->getJson('/api/portal-config?site_id=' . $site->site_code);
+        $response->assertOk();
+        $packages = $response->json('packages');
+        $found = collect($packages)->firstWhere('id', $plan->id);
+        $this->assertNotNull($found);
+        $this->assertSame('cumulative', $found['time_policy']);
+        $this->assertSame(3600, $found['cumulative_quota_seconds']);
+        $this->assertSame(86400, $found['validity_seconds']);
+    }
 }
