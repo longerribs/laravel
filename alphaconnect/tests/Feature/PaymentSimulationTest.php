@@ -146,11 +146,13 @@ class PaymentSimulationTest extends TestCase
         ]);
 
         $this->actingAs(User::factory()->create(['email_verified_at' => now()]));
-        $this->get(route('hotspot.payment.simulation'), ['X-Inertia' => 'true'])
+        $this->get(route('hotspot.payment.simulation'))
             ->assertOk()
-            ->assertJsonPath('props.plans.0.time_policy', 'cumulative')
-            ->assertJsonPath('props.plans.0.cumulative_quota_seconds', 3600)
-            ->assertJsonPath('props.plans.0.validity_seconds', 86400);
+            ->assertInertia(fn ($page) => $page
+                ->component('Hotspot/PaymentSimulation')
+                ->where('plans.0.time_policy', 'cumulative')
+                ->where('plans.0.cumulative_quota_seconds', 3600)
+                ->where('plans.0.validity_seconds', 86400));
 
         $start = $this->postJson(route('hotspot.payment.simulation.start'), [
             'site_code' => $site->site_code,
