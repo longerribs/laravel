@@ -75,7 +75,7 @@ The 10-unit welcome credit is added to the SMS wallet, but delivery depends on t
 
 - Confirm the business phone number saved during registration.
 - Open **SMS Outbox** and check the wallet balance.
-- Open **SMS Settings** and confirm the sender ID and gateway settings.
+- Open **Settings → Communications & SMS** (owner/admin access) and confirm the sender ID and gateway settings.
 - Check that the number can receive normal SMS.
 
 Do not send repeated test messages until you confirm the wallet balance and provider setup.

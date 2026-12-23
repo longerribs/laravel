@@ -42,16 +42,19 @@ Ask the workspace owner or your ALPHACONNECT support contact for help. Do not cr
 
 ## Update Your Account Details
 
-Your account stores your name and email address. If your workspace shows a **Profile** page, open it to:
+Account changes now live in **Settings → Account & Security**. Workspace owners and admins can open it from the Settings area (or the top-bar Settings link). Older **Profile** links redirect to **Settings → Account & Security**.
+
+From **Account & Security** you can:
 
 - change your display name;
 - change the email address used to sign in;
 - update your password;
-- review email-verification status.
+- review email-verification status;
+- delete your account if needed.
 
 If you change your email address, use an address you can access immediately. You may need to verify the new address before it becomes the sign-in email.
 
-If your workspace does not show a profile link, ask the workspace owner or support contact to help with account changes. Use the password-reset flow for password changes.
+If you see a permission message, your account may not have Settings access; ask the workspace owner or admin for help. Use the password-reset flow if you need to change your password without signing in.
 
 ## Sign Out
 

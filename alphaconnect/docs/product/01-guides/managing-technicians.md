@@ -2,12 +2,14 @@
 
 Technicians are the field or support staff who can be assigned to tickets. A technician record stores a name, phone number, status, and optional notes. It is not a separate login account.
 
-## Open Technician Management
+## Open Support Staff Management
 
-1. Open **Settings & Technicians** from the sidebar.
-2. Select the **Technician Management** tab.
+1. Open **Settings** (workspace owners and admins have Settings access).
+2. Select the **Support Staff** tab. It is the default view under `/settings`.
 
 The top cards show total technicians, active support staff, and inactive staff. Use the search and status filters to find a person.
+
+If you see a permission message, ask the workspace owner or admin to manage technicians for you.
 
 ## Add a Technician
 

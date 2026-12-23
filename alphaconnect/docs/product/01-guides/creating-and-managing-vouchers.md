@@ -24,6 +24,15 @@ Make sure you have:
 
 The new code appears in the voucher table with its package, status, expiry date, and redemption details.
 
+## Cumulative Packages and Vouchers
+
+Cumulative hotspot packages are not available for voucher generation, redemption, or activation while cumulative sales are disabled. When the workspace gate is off:
+
+- cumulative packages are filtered out of the **Package** list on **Vouchers**;
+- attempting to generate a voucher for a cumulative package is rejected with a message that cumulative hotspot packages are not available for voucher sales yet.
+
+When enabled, a redeemed voucher snapshots the cumulative quota, hard validity, optional data cap, and one-device limit onto the customer's hotspot access. See [Cumulative (Connected-Time) Hotspot Packages](cumulative-hotspot-packages.md).
+
 ## Voucher Statuses
 
 | Status | Meaning |
@@ -75,7 +84,8 @@ Do not reuse one code for several customers. A voucher is normally valid for one
 
 | Problem | What to check |
 |---|---|
-| No packages appear | There are no active hotspot packages. Create or activate one in **Packages**. |
+| No packages appear | There are no active hotspot packages, or only cumulative packages exist while cumulative sales are disabled. Create or activate a fixed-validity hotspot package, or wait for cumulative sales to be enabled. |
+| Cumulative package is rejected when generating | Cumulative hotspot packages are not available for voucher sales yet. Keep the package inactive and ask your administrator. |
 | Customer cannot redeem a code | The voucher is used, expired, disabled, or bound to a different router. |
 | Voucher SMS did not arrive | Check the phone number, SMS wallet balance, sender ID, and SMS outbox status. |
 | Wrong expiry date | Check the package duration and the calculated expiry shown before generating. |
@@ -84,6 +94,7 @@ Do not reuse one code for several customers. A voucher is normally valid for one
 ## Related Guides
 
 - [Create and Manage Packages](creating-and-managing-packages.md)
+- [Cumulative (Connected-Time) Hotspot Packages](cumulative-hotspot-packages.md)
 - [Set Up Hotspot Sites and the Portal](setting-up-hotspot-sites-and-portal.md)
 - [Send SMS to Subscribers](sending-sms-to-subscribers.md)
 - [Monitor Active Sessions](monitoring-active-sessions.md)

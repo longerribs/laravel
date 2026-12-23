@@ -8,7 +8,7 @@ Use the **Outreach** area to send service messages, payment confirmations, renew
 |---|---|
 | **SMS Outbox** | Wallet balance, message history, delivery status, and top-up. |
 | **Compose SMS** | Choose recipients, write a message, and send. |
-| **SMS Settings** | Sender ID, automatic notifications, integration key, and wallet ledger. |
+| **Settings → Communications & SMS** | Sender ID, automatic notifications, integration key, and wallet ledger. Requires owner or admin access and opens the outreach settings page. |
 
 ## Check the Wallet
 
@@ -81,7 +81,7 @@ A failed message may be caused by an invalid number, a provider problem, or insu
 
 ## SMS Settings
 
-Open **SMS Settings** to manage:
+Open **Settings** and choose **Communications & SMS** (workspace owners and admins only). If you open it from **Outreach → SMS Settings**, the Settings tab takes you to the same outreach settings page. There you can manage:
 
 - **Default Sender ID** — the brand name customers see.
 - **Automatic expiry reminder** — sends before a subscriber expires.
@@ -110,7 +110,8 @@ Turn on automatic messages only after you understand the unit cost and have test
 | Message failed | Invalid phone number, provider issue, or balance problem. Check the outbox status. |
 | Customer did not receive the message | Confirm the number, delivery status, and whether the customer’s network blocks bulk SMS. |
 | Units finished unexpectedly | Check the ledger, recent campaigns, message length, and automatic notification settings. |
-| Wrong sender name | Update the default sender ID in **SMS Settings** and confirm it is approved by the provider. |
+| Wrong sender name | Update the default sender ID in **Settings → Communications & SMS** and confirm it is approved by the provider. |
+| Top-up is still pending | Pending wallet top-ups are reconciled against M-Pesa status automatically every few minutes once they are older than two minutes; unresolved requests eventually expire and are marked failed. Wait for reconciliation before requesting another top-up. |
 
 ## Related Guides
 

@@ -29,7 +29,9 @@ Do not share passwords or provider credentials in chat, email, or documentation.
 
 ### 1. Get familiar with the workspace
 
-After signing in, use the navigation menu to open the main areas. The dashboard gives you an overview. **All Subscribers**, **Packages**, **Routers & NAS**, **Billing & Finance**, and **Settings & Technicians** are the places you will return to most often.
+After signing in, use the navigation menu to open the main areas. The dashboard gives you an overview. **All Subscribers**, **Packages**, **Routers & NAS**, **Billing & Finance**, and **Settings** are the places you will return to most often.
+
+**Settings** holds Support Staff, Organization, Account & Security, Appearance, and admin-only areas for Communications & SMS, ELARA AI, and Billing & Subscription. Most Settings routes require owner or admin access; if you do not see a tab or get a permission message, ask your workspace owner or administrator.
 
 The dashboard may show an **ISP Quick-Launch Setup Guide**. Use it as a checklist, but do not wait for every step before exploring.
 
@@ -94,6 +96,7 @@ Use the **Docs Center & Sync** area in the app to search its available help page
 - [Troubleshoot Onboarding](onboarding-troubleshooting.md)
 - [Manage Subscribers](managing-subscribers.md)
 - [Create and Manage Packages](creating-and-managing-packages.md)
+- [Cumulative (Connected-Time) Hotspot Packages](cumulative-hotspot-packages.md)
 - [Create and Manage Vouchers](creating-and-managing-vouchers.md)
 - [Track Leads](tracking-leads.md)
 - [Handle Support Tickets](handling-support-tickets.md)

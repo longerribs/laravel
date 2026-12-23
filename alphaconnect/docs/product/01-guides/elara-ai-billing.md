@@ -82,7 +82,7 @@ ELARA uses `gemini-3.5-flash-lite` as its primary model and automatically falls 
 Actual costs vary with answer length. Most routine questions cost well under KES 0.50 each.
 
 > [!NOTE]
-> The price multiplier applied to model rates is controlled by ALPHACONNECT. Workspace owners and admins can change the budget and allowance, but not the per-query price.
+> The price multiplier applied to model rates is controlled by ALPHACONNECT. Workspace owners and admins can request changes to the budget and allowance through ALPHACONNECT support, but not the per-query price.
 
 ---
 
@@ -188,6 +188,8 @@ The only exception is when a payment prompt for the AI invoice is already waitin
 ## Adjusting Your AI Settings
 
 AI settings are currently managed for your workspace by ALPHACONNECT support. Only an active workspace **owner** or **admin** can request changes.
+
+The admin-only **ELARA AI** tab in **Settings** does not currently provide a central policy editor: opening it redirects back to the Organization tab with the notice “ELARA AI has no central settings editor yet.” It does not change or save AI policy. Request changes from ALPHACONNECT support instead.
 
 | Setting | What it controls | Default |
 |---|---|---|

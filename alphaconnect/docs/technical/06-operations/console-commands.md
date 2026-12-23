@@ -55,6 +55,37 @@ Notes:
 - Scheduled every 2 minutes with `--limit=50`.
 - Inspect pending rows and provider/wallet configuration before a manual bulk run.
 
+### `sms:reconcile-topups`
+
+Reconciles stale pending SMS wallet top-up transactions by querying Daraja STK status, settling confirmed payments that have a callback payload, and failing or expiring unresolved rows.
+
+```powershell
+php artisan sms:reconcile-topups
+php artisan sms:reconcile-topups --limit=100 --expire-hours=24
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--limit` | `50` | Maximum pending top-up transactions to check |
+| `--expire-hours` | `24` | Hours after which unresolved pending top-ups expire |
+
+Behavior:
+
+- Selects `status = 'pending'` top-ups created at least **2 minutes** ago, oldest first, up to `--limit`.
+- Transactions without a `checkout_request_id` are skipped until they pass `--expire-hours`, then marked `failed`.
+- Calls `DarajaClient::queryStkPush()` for each remaining transaction.
+- When the query returns `ResultCode = '0'`:
+  - if `callback_payload` is present, calls `SmsTopupService::settleDeferredTransaction()`;
+  - if not, logs a warning that confirmation is awaiting the callback receipt and does not fabricate a receipt.
+- Non-inconclusive failures (any other concrete result, including a non-empty error code) are marked `failed` with the STK query response stored in `callback_payload`.
+- Inconclusive results (missing/empty result code, `-1`, or a payload with `errorCode`) remain `pending` until older than `--expire-hours`, then are marked `failed`.
+- Prints `Checked N pending top-ups: failed=X, expired=Y, awaiting_receipt=Z.` and **always exits successfully**, even when rows fail or expire.
+
+Notes:
+
+- No dry-run; contacts Daraja for each eligible pending transaction.
+- Scheduled every 5 minutes with `--limit=50` and `withoutOverlapping()`.
+
 ### Retry and failure policy
 
 Retries are implemented inside `SmsSendService`, not by the scheduler. `sms:process-pending` only re-drives rows that are still `pending`; it does not reset or re-send `accepted`, `completed`, or `failed` rows.
@@ -181,13 +212,39 @@ php artisan hotspot:reconcile --tenant=1 --limit=500
 Behavior:
 
 1. **Retry activations:** finds `pending`/`provisioning` accesses created in the last 24 hours whose transaction is `completed`, then calls `AccessActivationService::activate`.
-2. **Expiry and revocation:** calls `AccessExpiryService::expireDueAccesses` and prints a metrics table (processed, expired, revoked, failed, skipped).
+2. **Expiry and revocation:** calls `AccessExpiryService::expireDueAccesses` and prints a metrics table (processed, expired, revoked, failed, skipped). For cumulative accesses this also expires past `valid_until` or `used_seconds >= quota_seconds` and retries pending RADIUS revocations, pending RouterOS disconnects, and failed expiry SMS.
 3. **STK reconciliation:** placeholder only; logs that it is not implemented when `config('app.enable_stk_reconcile')` is on.
 
 Notes:
 
 - Failures are logged and reported per access; the run continues.
 - Scheduled every minute. This is the fallback when the webhook fast-path activation fails.
+
+### `hotspot:reconcile-accounting`
+
+Reconciles FreeRADIUS `radacct` rows into active cumulative hotspot access balances and enforces quota, validity, and data-cap guardrails.
+
+```powershell
+php artisan hotspot:reconcile-accounting
+php artisan hotspot:reconcile-accounting --limit=250
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--limit` | `100` | Access and accounting page size for `chunkById` polling |
+
+Behavior:
+
+- Inspects `radius.radacct` and requires columns `radacctid`, `acctuniqueid`, `nasipaddress`, `username`, `acctstarttime`, `acctsessiontime`, `acctinputoctets`, `acctoutputoctets`, `acctstoptime`, `acctupdatetime`, and `class`; optional `acctinputgigawords` / `acctoutputgigawords` are added to the select when present.
+- Exits with failure immediately if `radacct` is missing, schema inspection fails, or any required column is absent.
+- Iterates active cumulative accesses with a username, validates the unique per-access username (`hotspot_access_{id}`) and tenant/site/router/NAS mapping, and skips access or rows whose NAS does not match the access router.
+- Normalizes octets including optional gigaword columns and calls `CumulativeAccountingReconciler::reconcile()` for each `radacct` row.
+- Prints `Reconciled N accounting record(s); skipped N; failed N.` and returns failure if any rows were skipped or failed; skips/failures are logged.
+
+Notes:
+
+- No dry-run. Reads `radius.radacct`, updates application accounting tables, and may revoke FreeRADIUS credentials and request RouterOS disconnects when an entitlement is exhausted.
+- Scheduled every minute. Deployed FreeRADIUS must persist the authorization `Class` in `radacct.class` for reservation correlation; missing Class causes reservations to remain until reconciled.
 
 ### `hotspot:sync`
 
@@ -499,8 +556,10 @@ Defined in `routes/console.php`. Application timezone is `UTC` (`config/app.php`
 
 | Command | Frequency | UTC | EAT (UTC+3) | Purpose |
 | --- | --- | --- | --- | --- |
-| `hotspot:reconcile` | every minute | continuous | continuous | Retry deferred activations, expire access, revoke RADIUS |
-| `sms:process-pending --limit=50` | every 2 minutes | continuous | continuous | Retry pending SMS |
+| `hotspot:reconcile` | every minute | continuous | continuous | Retry deferred activations, expire access, revoke RADIUS, retry expiry side effects |
+| `hotspot:reconcile-accounting` | every minute | continuous | continuous | Reconcile cumulative `radacct` usage and enforce quota/data guardrails |
+| `sms:process-pending --limit=50` | every 2 minutes | continuous | continuous | Retry pending SMS requests |
+| `sms:reconcile-topups --limit=50` | every 5 minutes | continuous | continuous | Query Daraja for stale pending SMS wallet top-ups (`withoutOverlapping`) |
 | `pppoe:lifecycle-tick` | daily | 05:00 | 08:00 | Advance PPPoE lifecycle, send lifecycle SMS |
 | `billing:notify-overdue-invoices --limit=500` | daily | 06:00 | 09:00 | Mark invoices overdue, queue reminders |
 | `platform:process-licensing` | daily | 06:15 | 09:15 | T−5 license invoices, provisional ELARA AI lines, expiry AI finalization, and license expiry |
@@ -580,9 +639,11 @@ grep "ELARA AI Billing" storage/logs/platform-licensing-ai-billing-*.log
 | Command | Dry-run | Writes DB | External side effects |
 | --- | --- | --- | --- |
 | `sms:process-pending` | no | yes | Sends real SMS, wallet debits/refunds |
+| `sms:reconcile-topups` | no | yes | Contacts Daraja STK Query; settles/fails pending top-ups |
 | `pppoe:lifecycle-tick` | `--dry-run` | yes | Sends SMS |
 | `billing:notify-overdue-invoices` | no | yes | Queues SMS |
 | `hotspot:reconcile` | `--dry-run` | yes | RouterOS/RADIUS changes |
+| `hotspot:reconcile-accounting` | no | yes | Reads `radacct`; may revoke RADIUS and disconnect RouterOS sessions |
 | `hotspot:sync` | no | yes | Writes FreeRADIUS tables |
 | `hotspot:profile` | n/a (read-only) | no | RouterOS read |
 | `app:refresh-hotspot-files` | no | no | Overwrites `public/hotspot` files |
@@ -609,6 +670,15 @@ php artisan sms:process-pending --limit=1000000
 php artisan hotspot:reconcile --dry-run
 php artisan hotspot:reconcile
 ```
+
+### Check cumulative accounting reconciliation
+
+```powershell
+# Preview schema readiness and inspect required radacct columns first
+php artisan hotspot:reconcile-accounting --limit=100
+```
+
+The command has no dry-run and may revoke credentials or request RouterOS disconnects when an entitlement is exhausted. Confirm it points at the intended `radius` database connection and that the deployed schema includes `radacct.class` before running it manually.
 
 ### Fix one subscriber's RADIUS credentials
 

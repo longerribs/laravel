@@ -27,7 +27,7 @@ The top cards show current workload. Use them to see whether urgent issues or un
    - **SMS the assigned technician** with the ticket summary and customer contact.
 8. Select **Create ticket**.
 
-Only active technicians can be assigned. If the right person is missing, add them in **Settings & Technicians** first.
+Only active technicians can be assigned. If the right person is missing, add them under **Settings → Support Staff** first.
 
 ## Categories
 

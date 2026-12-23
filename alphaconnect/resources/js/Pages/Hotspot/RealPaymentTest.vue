@@ -69,10 +69,10 @@
                   <span v-if="plan.auto_tag" class="auto-tag" :class="tagClass(plan.auto_tag)">{{ plan.auto_tag }}</span>
                   <span class="portal-plan-copy">
                     <strong>{{ plan.name }}</strong>
-                    <small>{{ duration(plan) }} · {{ plan.data_limit_mb ? `${plan.data_limit_mb} MB` : 'Unlimited' }}</small>
+                    <small>{{ duration(plan) }} · {{ dataAllowance(plan) }}</small>
                     <!-- Shared-users badge -->
                     <span v-if="plan.shared_users > 1" class="devices-badge">{{ plan.shared_users_label || `Up to ${plan.shared_users} Devices` }}</span>
-                    <span v-else class="devices-badge single">1 Device</span>
+                    <span v-else class="devices-badge single">{{ plan.time_policy === 'cumulative' ? '1 device at a time' : '1 Device' }}</span>
                   </span>
                   <b>KES {{ Number(plan.price).toFixed(2) }}</b>
                 </button>
@@ -262,8 +262,9 @@
                     <!-- Pills -->
                     <div class="pv-pills">
                       <span v-if="plan.speed_limit" class="pv-pill pv-pill-speed">{{ plan.speed_limit }}</span>
-                      <span class="pv-pill pv-pill-cap">{{ plan.data_limit_mb ? `${plan.data_limit_mb}MB` : 'Unlimited' }}</span>
-                      <span v-if="plan.shared_users > 1" class="pv-pill pv-pill-devices">{{ plan.shared_users }} devices</span>
+                      <span class="pv-pill pv-pill-cap" :title="plan.time_policy === 'cumulative' ? 'Combined upload and download data allowance' : 'Data allowance'">{{ dataAllowancePill(plan) }}</span>
+                      <span v-if="plan.time_policy === 'cumulative'" class="pv-pill pv-pill-devices">1 device at a time</span>
+                      <span v-else-if="plan.shared_users > 1" class="pv-pill pv-pill-devices">{{ plan.shared_users }} devices</span>
                     </div>
 
                     <!-- Buy button -->
@@ -344,6 +345,10 @@
           <button type="button" class="modal-close-btn" @click="closeModal('checkout')">×</button>
           <h3 class="modal-title">{{ modalPlanName }}</h3>
           <p class="modal-subtitle">Enter your M-Pesa number to receive the payment prompt.</p>
+          <div class="modal-plan-details">
+            <span>{{ modalPlanDuration }}</span>
+            <span>{{ modalPlanDataAllowance }}</span>
+          </div>
 
           <div v-if="modalAlert" class="modal-alert">{{ modalAlert }}</div>
 
@@ -521,6 +526,8 @@ const showPollModal     = ref(false);
 const modalPlanId   = ref(null);
 const modalPlanName = ref('');
 const modalPlanPrice = ref(0);
+const modalPlanDuration = ref('');
+const modalPlanDataAllowance = ref('');
 const modalPhone    = ref('');
 const modalAlert    = ref('');
 
@@ -628,11 +635,36 @@ const showManualConnectButton = computed(() =>
 function csrf() { return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''; }
 function duration(plan) {
   if (plan.time_policy === 'cumulative') {
-    const connectedMinutes = Number(plan.cumulative_quota_seconds || 0) / 60;
-    const validityHours = Number(plan.validity_seconds || 0) / 3600;
-    return `Connected ${connectedMinutes.toFixed(1)} min · valid within ${validityHours.toFixed(2)}h of activation`;
+    const connectedTime = formatTimeLimit(plan.cumulative_quota_seconds);
+    const validity = formatTimeLimit(plan.validity_seconds);
+    const details = [];
+    if (connectedTime) details.push(`${connectedTime} connected`);
+    if (validity) details.push(`use within ${validity} of activation`);
+    return details.length ? details.join(' · ') : 'Metered time limits unavailable';
   }
   return plan.duration_label || (plan.duration_hours ? `${plan.duration_hours}h` : (plan.billing_cycle || 'custom'));
+}
+function formatTimeLimit(seconds) {
+  const totalMinutes = Math.round(Number(seconds || 0) / 60);
+  if (totalMinutes <= 0) return '';
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours && minutes) return `${hours}h ${minutes}m`;
+  if (hours) return `${hours}h`;
+  return `${totalMinutes} min`;
+}
+function dataAllowance(plan) {
+  const limitMb = Number(plan?.data_limit_mb || 0);
+  if (limitMb <= 0) return 'Unlimited data';
+  return plan.time_policy === 'cumulative'
+    ? `${limitMb.toLocaleString()} MB total (upload + download)`
+    : `${limitMb.toLocaleString()} MB`;
+}
+function dataAllowancePill(plan) {
+  const limitMb = Number(plan?.data_limit_mb || 0);
+  if (limitMb <= 0) return 'Unlimited';
+  return `${limitMb.toLocaleString()}MB${plan.time_policy === 'cumulative' ? ' total' : ''}`;
 }
 function tagClass(tag) {
   if (tag === 'BEST SELLER') return 'tag-best-seller';
@@ -652,6 +684,8 @@ function openCheckoutModal(plan) {
   modalPlanId.value    = plan.id;
   modalPlanName.value  = plan.name;
   modalPlanPrice.value = plan.price;
+  modalPlanDuration.value = duration(plan);
+  modalPlanDataAllowance.value = dataAllowance(plan);
   modalPhone.value     = phone.value;
   modalAlert.value     = '';
   showCheckoutModal.value = true;
@@ -1373,6 +1407,10 @@ onBeforeUnmount(() => clearInterval(pollTimer));
 }
 .modal-title    { font-size: 1.15rem; font-weight: 900; margin: 0 0 4px; }
 .modal-subtitle { font-size: .78rem; color: #64748b; margin: 0 0 16px; }
+.modal-plan-details {
+  display: grid; gap: 4px; margin: -8px 0 16px; padding: 10px 12px;
+  border-radius: 10px; background: #f8fafc; color: #475569; font-size: .75rem;
+}
 .modal-label {
   display: block; font-size: .75rem; font-weight: 800; color: #475569;
   text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px;

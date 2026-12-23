@@ -48,6 +48,7 @@ VitePress publishes Markdown pages under the full `docs/` tree. Product guides a
 
 ## Decisions and Roadmap
 
+- [Hotspot cumulative metering authorization and enforcement](08-decisions/hotspot-cumulative-metering-architecture.md)
 - [Implementation roadmap](08-decisions/roadmap_next_steps.md)
 
 ## Working Notes and Proposals

@@ -16,7 +16,7 @@ ELARA always answers using the workspace you are currently using.
 
 - If you belong to more than one workspace, switch to the correct one **before** asking a question.
 - Your conversation, free messages, and spending limit all belong to that workspace.
-- ELARA needs an active trial or licence. If the licence has expired, renew it from **Platform Billing** before asking a question.
+- ELARA needs an active trial or licence. If the licence has expired, open **Settings → Billing & Subscription** (owners and admins) to review billing and renew. This setup tab takes you to the Platform Billing page.
 - If no active workspace is selected, ELARA shows **"An active tenant is required to use ELARA chat"** and cannot answer. Select a workspace and try again.
 
 > [!TIP]
@@ -151,7 +151,7 @@ If you send messages too quickly, ELARA shows a **"Too many requests"** message.
 | **An answer stops halfway** | The partial answer is removed automatically. Ask again to get a complete reply |
 | **"An active tenant is required"** | Switch to an active workspace before using ELARA |
 | **"Monthly AI budget limit reached"** | Ask your workspace owner or admin to request a higher limit from ALPHACONNECT support, or wait until next month |
-| **"Platform licence has expired"** | ELARA is included with the licence. Renew the licence from **Platform Billing**, then try again |
+| **"Platform licence has expired"** | ELARA is included with the licence. Renew from **Platform Billing** (or **Settings → Billing & Subscription** for owners/admins), then try again |
 | **"Included AI credits are exhausted and paid usage is disabled"** | Ask your owner or admin to request pay-as-you-go from ALPHACONNECT support, or wait until next month |
 | **"Too many requests"** | Wait about a minute, then send your question again |
 | **"ELARA returned an unexpected response"** | Try again. If it keeps happening, contact support |

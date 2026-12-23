@@ -17,6 +17,7 @@ Technical references belong in [technical documentation](../technical/README.md)
 
 - [Manage subscribers](01-guides/managing-subscribers.md)
 - [Create and manage packages](01-guides/creating-and-managing-packages.md)
+- [Cumulative (connected-time) hotspot packages](01-guides/cumulative-hotspot-packages.md)
 - [Create and manage vouchers](01-guides/creating-and-managing-vouchers.md)
 - [Track leads](01-guides/tracking-leads.md)
 - [Handle support tickets](01-guides/handling-support-tickets.md)

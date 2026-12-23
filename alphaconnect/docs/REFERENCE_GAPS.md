@@ -5,6 +5,8 @@ This file records known documentation limitations. Product guides are written fr
 ## Verification Gaps
 
 - The moved technical documents have not all been checked against current routes, controllers, models, migrations, tests, and configuration. Their location in `docs/technical/` does not mean they are verified.
+- The hotspot cumulative metering architecture page describes the current Laravel authorization/accounting path, but the deployed FreeRADIUS request/reply mapping, `Class` persistence in `radacct.class`, RouterOS attribute enforcement, and atomic session-removal behavior remain unverified. It is not a deployment runbook.
+- `HotspotLiveAuthorizationTest` writes directly to the configured `radius.radacct` connection. Its RADIUS connection must be explicitly isolated from customer/production data, and the fixture needs cleanup.
 - Planning prompts, research, and roadmaps are identified separately under `docs/technical/09-working-notes/` and `docs/technical/08-decisions/`; proposed functionality in them remains unverified until implementation evidence is checked.
 - The historical reviews in `docs/technical/06-operations/reviews/` need a fresh status assessment before their findings are treated as open or resolved.
 
@@ -17,7 +19,7 @@ This file records known documentation limitations. Product guides are written fr
 
 ## Missing or Unorganized Technical Topics
 
-- No verified, dedicated technical reference has yet been organized for PPPoE, billing and invoicing, authentication and permissions, database relationships, API endpoints, M-Pesa callbacks, FreeRADIUS, or MikroTik administration as separate modules.
+- No verified, dedicated operational reference has yet been organized for PPPoE, billing and invoicing, authentication and permissions, database relationships, API endpoints, M-Pesa callbacks, FreeRADIUS, or MikroTik administration as separate modules. The hotspot cumulative metering architecture page is a code-path and release-gate reference, not a FreeRADIUS/RouterOS setup guide.
 - In-app documentation under `resources/js/Pages/Docs/` remains application content and was intentionally not moved into this repository documentation tree.
 
 ## Product Guide Coverage

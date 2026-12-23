@@ -59,6 +59,10 @@ Do not switch a site to **Live** until the router, packages, payment setup, and 
 
 Each site row offers a **Bundle** download. The bundle contains the files needed to connect the portal to the router. Give it to the network administrator who manages the MikroTik device. Do not edit the bundle unless you understand RouterOS hotspot configuration.
 
+## Cumulative Packages on the Portal
+
+When a cumulative package is visible on the portal, its card shows the **Connected** time allowance and the hard-validity window (for example, connected minutes and hours to use after activation) instead of a fixed duration. When cumulative sales are disabled, keep such packages inactive and not advertised; the portal fields are present, but customer purchase and activation are not yet enabled.
+
 ## Check the Portal
 
 1. Open **Hotspot Sites**.
@@ -92,7 +96,8 @@ Deleting a site unlinks the router and removes the venue configuration. Do this 
 | Problem | What to check |
 |---|---|
 | Portal shows the wrong business name | Check the theme, site brand name, and public URL. |
-| Packages are missing | The packages may be inactive or not marked **Show on Hotspot Portal**. |
+| Packages are missing | The packages may be inactive or not marked **Show on Hotspot Portal**, or cumulative packages may be withheld while cumulative sales are disabled. |
+| Cumulative package cannot be bought | Cumulative sales and activation are not currently enabled. Keep the package inactive and ask your administrator. |
 | Customers cannot pay | The portal may be in preview/static mode, or the payment setup may not be complete. |
 | Vouchers do not work | Check the voucher’s package, status, expiry, and router binding. |
 | Router is not linked | Assign the router to the site and confirm it is online. |
@@ -101,6 +106,7 @@ Deleting a site unlinks the router and removes the venue configuration. Do this 
 ## Related Guides
 
 - [Create and Manage Packages](creating-and-managing-packages.md)
+- [Cumulative (Connected-Time) Hotspot Packages](cumulative-hotspot-packages.md)
 - [Create and Manage Vouchers](creating-and-managing-vouchers.md)
 - [Monitor Active Sessions](monitoring-active-sessions.md)
 - [Adding Your First Router (MikroTik)](adding-your-first-router.md)
