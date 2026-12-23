@@ -131,7 +131,7 @@ class AccessExpiryService
                 try {
                     $this->expirySms?->notify($access);
                 } catch (\Throwable $e) {
-                    Log::warning("Expiry SMS failed for access [{$access->id}]: " . $e->getMessage());
+                    Log::warning("Expiry SMS failed for access [{$access->id}]: ".$e->getMessage());
                 }
             }
 
@@ -139,7 +139,7 @@ class AccessExpiryService
                 try {
                     $this->expirySms?->notify($access);
                 } catch (\Throwable $e) {
-                    Log::warning("Expiry SMS retry failed for access [{$access->id}]: " . $e->getMessage());
+                    Log::warning("Expiry SMS retry failed for access [{$access->id}]: ".$e->getMessage());
                 }
             }
 
@@ -185,10 +185,13 @@ class AccessExpiryService
         $access->save();
 
         try {
-            if (! $this->sessionService || ! $site || ! $site->router
+            $router = $site?->router;
+            if (! $this->sessionService || ! $site || ! $router
                 || (int) $site->tenant_id !== (int) $access->tenant_id
+                || (int) $router->tenant_id !== (int) $access->tenant_id
+                || (int) $router->tenant_id !== (int) $site->tenant_id
                 || ($access->router_id && (int) $site->router_id !== (int) $access->router_id)) {
-                throw new \RuntimeException('A verified site, router, and session service are required.');
+                throw new \RuntimeException('A verified tenant-owned site/router and session service are required.');
             }
 
             $username = $access->username;
@@ -208,7 +211,7 @@ class AccessExpiryService
                 if (! is_string($sessionId) || $sessionId === '') {
                     throw new \RuntimeException('RouterOS returned a matching session without a session ID.');
                 }
-                $this->sessionService->disconnect($site, $sessionId);
+                $this->sessionService->disconnect($site, $sessionId, $username);
                 Log::info("Disconnected expired live session [{$sessionId}] on site [{$site->id}] for user [{$username}]");
             }
 

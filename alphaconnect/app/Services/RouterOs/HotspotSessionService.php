@@ -4,6 +4,7 @@ namespace App\Services\RouterOs;
 
 use App\Models\HotspotSite;
 use InvalidArgumentException;
+use RouterOS\Client;
 use RouterOS\Query;
 use RuntimeException;
 
@@ -16,9 +17,7 @@ use RuntimeException;
  */
 class HotspotSessionService
 {
-    public function __construct(private readonly RouterOsClientFactory $clientFactory)
-    {
-    }
+    public function __construct(private readonly RouterOsClientFactory $clientFactory) {}
 
     /**
      * Return active HotSpot users for the site's assigned router and configured server.
@@ -68,11 +67,14 @@ class HotspotSessionService
      * The ID must come from a prior read for the same site router; callers
      * must never accept an arbitrary RouterOS ID without site authorization.
      */
-    public function disconnect(HotspotSite $site, string $sessionId): void
+    public function disconnect(HotspotSite $site, string $sessionId, ?string $expectedUsername = null): void
     {
         $sessionId = trim($sessionId);
         if ($sessionId === '') {
             throw new InvalidArgumentException('HotSpot session ID is required.');
+        }
+        if ($expectedUsername !== null && trim($expectedUsername) === '') {
+            throw new InvalidArgumentException('Expected HotSpot username cannot be empty.');
         }
 
         $client = $this->client($site);
@@ -87,6 +89,9 @@ class HotspotSessionService
         if ($sessions === []) {
             throw new RuntimeException('HotSpot active session was not found on this site.');
         }
+        if ($expectedUsername !== null && ($sessions[0]['user'] ?? null) !== $expectedUsername) {
+            throw new RuntimeException('HotSpot active session identity changed before disconnect.');
+        }
 
         $client->query(
             (new Query('/ip/hotspot/active/remove'))->equal('.id', $sessionId)
@@ -96,7 +101,7 @@ class HotspotSessionService
     /**
      * Build a client only after confirming the site has an assigned router.
      */
-    private function client(HotspotSite $site): \RouterOS\Client
+    private function client(HotspotSite $site): Client
     {
         if (! $site->router) {
             throw new InvalidArgumentException('HotSpot site has no application router assigned.');

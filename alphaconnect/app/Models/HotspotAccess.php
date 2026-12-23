@@ -26,6 +26,8 @@ class HotspotAccess extends Model
         'starts_at' => 'datetime',
         'expires_at' => 'datetime',
         'valid_until' => 'datetime',
+        'authorization_reserved_at' => 'datetime',
+        'authorization_reservation_expires_at' => 'datetime',
         'quota_seconds' => 'integer',
         'used_seconds' => 'integer',
         'validity_seconds' => 'integer',

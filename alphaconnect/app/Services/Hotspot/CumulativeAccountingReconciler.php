@@ -29,6 +29,7 @@ class CumulativeAccountingReconciler
      *   session_seconds: int,
      *   input_octets?: int,
      *   output_octets?: int,
+     *   authorization_class?: string,
      *   is_stopped?: bool,
      *   acct_at?: Carbon|string|null
      * }  $payload
@@ -42,6 +43,7 @@ class CumulativeAccountingReconciler
         $incomingSeconds = max(0, (int) ($payload['session_seconds'] ?? 0));
         $incomingInput = max(0, (int) ($payload['input_octets'] ?? 0));
         $incomingOutput = max(0, (int) ($payload['output_octets'] ?? 0));
+        $authorizationClass = (string) ($payload['authorization_class'] ?? '');
         $isStopped = (bool) ($payload['is_stopped'] ?? false);
         $acctAt = isset($payload['acct_at']) ? Carbon::parse($payload['acct_at']) : now();
 
@@ -58,6 +60,7 @@ class CumulativeAccountingReconciler
             $incomingSeconds,
             $incomingInput,
             $incomingOutput,
+            $authorizationClass,
             $isStopped,
             $acctAt
         ) {
@@ -88,6 +91,16 @@ class CumulativeAccountingReconciler
             }
 
             $session->save();
+
+            if ($lockedAccess->authorization_reservation_id
+                && $lockedAccess->authorization_reservation_nas_ip === $nasIdentity
+                && $authorizationClass !== ''
+                && hash_equals($lockedAccess->authorization_reservation_id, $authorizationClass)) {
+                $lockedAccess->authorization_reservation_id = null;
+                $lockedAccess->authorization_reserved_at = null;
+                $lockedAccess->authorization_reservation_expires_at = null;
+                $lockedAccess->authorization_reservation_nas_ip = null;
+            }
 
             $expiredNow = false;
             $chargedSeconds = $lockedAccess->status === 'active' && $lockedAccess->isCumulative()
@@ -198,10 +211,14 @@ class CumulativeAccountingReconciler
 
         try {
             $site = $access->site;
-            if (! $this->sessionService || ! $site || (int) $site->tenant_id !== (int) $access->tenant_id
+            $router = $site?->router;
+            if (! $this->sessionService || ! $site || ! $router
+                || (int) $site->tenant_id !== (int) $access->tenant_id
+                || (int) $router->tenant_id !== (int) $access->tenant_id
+                || (int) $router->tenant_id !== (int) $site->tenant_id
                 || ($access->router_id && (int) $site->router_id !== (int) $access->router_id)
                 || ! $access->username || $access->username !== 'hotspot_access_'.$access->id) {
-                throw new \RuntimeException('A verified site, username, and RouterOS session service are required.');
+                throw new \RuntimeException('A verified tenant-owned site/router, username, and RouterOS session service are required.');
             }
 
             $sessions = $this->sessionService->findByUsername($site, $access->username);
@@ -214,7 +231,7 @@ class CumulativeAccountingReconciler
                 if (! is_string($sessionId) || $sessionId === '') {
                     throw new \RuntimeException('RouterOS returned a matching session without a session ID.');
                 }
-                $this->sessionService->disconnect($site, $sessionId);
+                $this->sessionService->disconnect($site, $sessionId, $access->username);
             }
 
             $meta = is_array($access->meta) ? $access->meta : (json_decode($access->meta ?? '{}', true) ?: []);

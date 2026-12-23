@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Hotspot\AccessActivationService;
 use App\Services\Hotspot\AccessExpiryService;
 use App\Services\Hotspot\CumulativeAccountingReconciler;
+use App\Services\Hotspot\HotspotExpirySmsService;
 use App\Services\Radius\HotspotRadiusSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -152,6 +153,7 @@ class HotspotCumulativeTimePackageTest extends TestCase
             'validity_seconds' => 86400,
             'duration_hours' => 24,
             'status' => 'active',
+            'is_hotspot_visible' => true,
         ];
 
         $this->actingAs($user)
@@ -176,6 +178,7 @@ class HotspotCumulativeTimePackageTest extends TestCase
             'time_policy' => 'cumulative',
             'shared_users' => 1,
             'validity_seconds' => 86400,
+            'is_hotspot_visible' => true,
         ]);
 
         $createdPlan = Plan::where('tenant_id', $this->tenant->id)
@@ -332,6 +335,221 @@ class HotspotCumulativeTimePackageTest extends TestCase
         $this->assertSame('data_cap_exhausted', $result['terminal_reason']);
     }
 
+    public function test_late_accounting_after_exhaustion_cannot_restore_an_expired_access(): void
+    {
+        $access = HotspotAccess::create([
+            'tenant_id' => $this->tenant->id,
+            'username' => 'temporary',
+            'access_type' => 'mpesa',
+            'time_policy' => 'cumulative',
+            'quota_seconds' => 600,
+            'used_seconds' => 600,
+            'terminal_reason' => 'quota_exhausted',
+            'shared_users' => 1,
+            'status' => 'expired',
+        ]);
+        $access->username = 'hotspot_access_'.$access->id;
+        $access->save();
+
+        $radiusSync = \Mockery::mock(HotspotRadiusSyncService::class);
+        $radiusSync->shouldNotReceive('deactivateAccess');
+
+        $result = (new CumulativeAccountingReconciler($radiusSync))->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'late-after-quota',
+            'username' => $access->username,
+            'session_seconds' => 900,
+            'is_stopped' => true,
+        ]);
+
+        $access->refresh();
+        $this->assertSame(0, $result['delta_seconds']);
+        $this->assertSame(0, $result['remaining_seconds']);
+        $this->assertSame(600, $access->used_seconds);
+        $this->assertSame('expired', $access->status);
+        $this->assertSame('quota_exhausted', $access->terminal_reason);
+    }
+
+    public function test_hard_validity_expires_access_at_deadline_with_quota_remaining(): void
+    {
+        $deadline = now()->addHour();
+        $access = HotspotAccess::create([
+            'tenant_id' => $this->tenant->id,
+            'username' => 'temporary',
+            'access_type' => 'mpesa',
+            'time_policy' => 'cumulative',
+            'quota_seconds' => 3600,
+            'used_seconds' => 120,
+            'valid_until' => $deadline,
+            'expires_at' => $deadline,
+            'shared_users' => 1,
+            'status' => 'active',
+        ]);
+        $access->username = 'hotspot_access_'.$access->id;
+        $access->save();
+
+        $radiusSync = \Mockery::mock(HotspotRadiusSyncService::class);
+        $radiusSync->shouldReceive('deactivateAccess')->once()->withArgs(
+            fn (HotspotAccess $expiredAccess) => $expiredAccess->id === $access->id
+        )->andReturn(true);
+        $expirySms = \Mockery::mock(HotspotExpirySmsService::class);
+        $expirySms->shouldReceive('notify')->once();
+
+        \Illuminate\Support\Carbon::setTestNow($deadline);
+        try {
+            $stats = (new AccessExpiryService($radiusSync, null, $expirySms))
+                ->expireDueAccesses(['tenant_id' => $this->tenant->id]);
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+
+        $access->refresh();
+        $this->assertSame(1, $stats['expired']);
+        $this->assertSame(1, $stats['failed'], 'Router eviction must report failure when no verified router is configured.');
+        $this->assertSame('expired', $access->status);
+        $this->assertSame('validity_expired', $access->terminal_reason);
+        $this->assertSame(120, $access->used_seconds);
+        $this->assertSame(3480, $access->remainingSeconds());
+        $meta = is_array($access->meta) ? $access->meta : json_decode($access->meta ?? '{}', true);
+        $this->assertTrue((bool) ($meta['router_disconnect_pending'] ?? false));
+    }
+
+    public function test_data_cap_accumulates_across_sessions_and_expires_on_reported_overshoot(): void
+    {
+        $access = HotspotAccess::create([
+            'tenant_id' => $this->tenant->id,
+            'username' => 'temporary',
+            'access_type' => 'mpesa',
+            'time_policy' => 'cumulative',
+            'quota_seconds' => 3600,
+            'used_seconds' => 0,
+            'data_limit_mb' => 1,
+            'valid_until' => now()->addHours(24),
+            'expires_at' => now()->addHours(24),
+            'shared_users' => 1,
+            'status' => 'active',
+        ]);
+        $access->username = 'hotspot_access_'.$access->id;
+        $access->save();
+
+        $radiusSync = \Mockery::mock(HotspotRadiusSyncService::class);
+        $radiusSync->shouldReceive('deactivateAccess')->once()->withArgs(
+            fn (HotspotAccess $expiredAccess) => $expiredAccess->id === $access->id
+        )->andReturn(true);
+        $reconciler = new CumulativeAccountingReconciler($radiusSync);
+
+        $firstSession = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'data-session-1',
+            'username' => $access->username,
+            'session_seconds' => 60,
+            'input_octets' => 600000,
+            'output_octets' => 448575,
+            'is_stopped' => true,
+        ]);
+        $this->assertFalse($firstSession['expired'], 'One byte below the cap across the first session must remain active.');
+
+        $secondSession = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'data-session-2',
+            'username' => $access->username,
+            'session_seconds' => 30,
+            'input_octets' => 4096,
+            'output_octets' => 0,
+        ]);
+
+        $access->refresh();
+        $this->assertTrue($secondSession['expired']);
+        $this->assertSame('data_cap_exhausted', $secondSession['terminal_reason']);
+        $this->assertSame('expired', $access->status);
+        $this->assertSame(1048575 + 4096, (int) HotspotAccountingSession::query()
+            ->where('hotspot_access_id', $access->id)
+            ->sum(DB::raw('observed_input_octets + observed_output_octets')));
+    }
+
+    public function test_connected_quota_accumulates_once_across_disconnect_and_reconnect(): void
+    {
+        $access = HotspotAccess::create([
+            'tenant_id' => $this->tenant->id,
+            'username' => 'temporary',
+            'access_type' => 'mpesa',
+            'time_policy' => 'cumulative',
+            'quota_seconds' => 600,
+            'used_seconds' => 0,
+            'valid_until' => now()->addHours(24),
+            'expires_at' => now()->addHours(24),
+            'shared_users' => 1,
+            'status' => 'active',
+        ]);
+        $access->username = 'hotspot_access_'.$access->id;
+        $access->save();
+
+        $radiusSync = \Mockery::mock(HotspotRadiusSyncService::class);
+        $radiusSync->shouldNotReceive('deactivateAccess');
+        $reconciler = new CumulativeAccountingReconciler($radiusSync);
+
+        $firstStart = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'time-session-1',
+            'username' => $access->username,
+            'session_seconds' => 120,
+        ]);
+        $firstDuplicate = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'time-session-1',
+            'username' => $access->username,
+            'session_seconds' => 120,
+        ]);
+        $firstOutOfOrder = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'time-session-1',
+            'username' => $access->username,
+            'session_seconds' => 90,
+        ]);
+        $firstStop = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'time-session-1',
+            'username' => $access->username,
+            'session_seconds' => 120,
+            'is_stopped' => true,
+        ]);
+
+        $reconnect = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'time-session-2',
+            'username' => $access->username,
+            'session_seconds' => 180,
+        ]);
+        $secondDuplicate = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'time-session-2',
+            'username' => $access->username,
+            'session_seconds' => 180,
+        ]);
+        $secondStop = $reconciler->reconcile($access, [
+            'nas_identity' => 'router-1',
+            'acctuniqueid' => 'time-session-2',
+            'username' => $access->username,
+            'session_seconds' => 180,
+            'is_stopped' => true,
+        ]);
+
+        $access->refresh();
+        $this->assertSame(120, $firstStart['delta_seconds']);
+        $this->assertSame(0, $firstDuplicate['delta_seconds']);
+        $this->assertSame(0, $firstOutOfOrder['delta_seconds']);
+        $this->assertSame(0, $firstStop['delta_seconds']);
+        $this->assertSame(180, $reconnect['delta_seconds']);
+        $this->assertSame(0, $secondDuplicate['delta_seconds']);
+        $this->assertSame(0, $secondStop['delta_seconds']);
+        $this->assertSame(300, $access->used_seconds);
+        $this->assertSame(300, $access->remainingSeconds());
+        $this->assertSame('active', $access->status);
+        $this->assertSame(2, HotspotAccountingSession::where('hotspot_access_id', $access->id)->count());
+        $this->assertTrue(HotspotAccountingSession::where('acctuniqueid', 'time-session-1')->value('is_stopped'));
+        $this->assertTrue(HotspotAccountingSession::where('acctuniqueid', 'time-session-2')->value('is_stopped'));
+    }
+
     public function test_deactivate_access_revokes_only_its_unique_cumulative_identity(): void
     {
         $expired = HotspotAccess::create([
@@ -369,5 +587,83 @@ class HotspotCumulativeTimePackageTest extends TestCase
 
         $this->assertDatabaseMissing('radcheck', ['username' => $expired->username], 'radius');
         $this->assertDatabaseHas('radcheck', ['username' => $sibling->username], 'radius');
+    }
+
+    public function test_end_to_end_cumulative_plan_access_radius_lifecycle(): void
+    {
+        config(['hotspot.cumulative_packages_enabled' => true]);
+
+        $plan = Plan::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'E2E Cumulative 1Hr',
+            'access_type' => 'hotspot',
+            'shared_users' => 1,
+            'speed_download_mbps' => 10,
+            'speed_upload_mbps' => 5,
+            'price' => 100,
+            'billing_cycle' => 'custom',
+            'time_policy' => 'cumulative',
+            'duration_hours' => 1,
+            'cumulative_quota_seconds' => 3600,
+            'validity_seconds' => 86400,
+            'status' => 'active',
+        ]);
+
+        $customer = \App\Models\Customer::create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'E2E Cumulative Subscriber',
+            'phone' => '254712345670',
+            'username' => 'e2e_sub_' . uniqid(),
+            'account_number' => 'ACC-' . uniqid(),
+            'status' => 'active',
+        ]);
+
+        $access = HotspotAccess::create([
+            'tenant_id' => $this->tenant->id,
+            'customer_id' => $customer->id,
+            'plan_id' => $plan->id,
+            'username' => 'temp_e2e',
+            'msisdn' => $customer->phone,
+            'access_type' => 'mpesa',
+            'time_policy' => $plan->time_policy,
+            'quota_seconds' => $plan->cumulative_quota_seconds,
+            'used_seconds' => 0,
+            'validity_seconds' => $plan->validity_seconds,
+            'shared_users' => $plan->shared_users,
+            'status' => 'pending',
+        ]);
+        $access->username = 'hotspot_access_' . $access->id;
+        $access->save();
+        $this->assertTrue($access->customer->is($customer));
+
+        $activation = app(AccessActivationService::class)->activate($access);
+        $this->assertTrue($activation['success']);
+
+        $access->refresh();
+        $this->assertSame('active', $access->status);
+        $this->assertDatabaseHas('radcheck', ['username' => $access->username], 'radius');
+        $this->assertDatabaseHas('radreply', ['username' => $access->username], 'radius');
+
+        $reconciler = app(CumulativeAccountingReconciler::class);
+        $mid = $reconciler->reconcile($access, [
+            'nas_identity' => 'nas-e2e',
+            'acctuniqueid' => 'sess-e2e-1',
+            'username' => $access->username,
+            'session_seconds' => 600,
+        ]);
+        $this->assertSame(3000, $mid['remaining_seconds']);
+        $this->assertFalse($mid['expired']);
+
+        $end = $reconciler->reconcile($access, [
+            'nas_identity' => 'nas-e2e',
+            'acctuniqueid' => 'sess-e2e-1',
+            'username' => $access->username,
+            'session_seconds' => 3600,
+            'is_stopped' => true,
+        ]);
+        $this->assertTrue($end['expired']);
+        $this->assertSame('quota_exhausted', $end['terminal_reason']);
+        $this->assertDatabaseMissing('radcheck', ['username' => $access->username], 'radius');
+        $this->assertDatabaseMissing('radreply', ['username' => $access->username], 'radius');
     }
 }

@@ -1,0 +1,29 @@
+{
+  "taskId": "TASK-2026-12-23-HOTSPOT-LIVE-AUTH",
+  "intent": "Implement and safely verify repository-side cumulative hotspot authorization and enforcement behavior from the supplied plan, while preserving all unrelated worktree changes and keeping cumulative sales disabled.",
+  "state": "COMPLETED",
+  "createdAt": "2026-12-23T20:00:07+03:00",
+  "updatedAt": "2026-12-23T20:56:56+03:00",
+  "latestRunId": "RUN-2026-12-23-HOTSPOT-AUTH-008",
+  "plan": [
+    "Review the existing implementation and plan through the Planner; preserve the exact-session disconnect/retry path already present.",
+    "Implement only the fast fail-closed authorization path, an atomic per-access reservation lifecycle, and necessary tests or existing-path corrections.",
+    "Do not add a parallel usage ledger or FreeRADIUS/RouterOS deployment configuration; keep the sales gate disabled.",
+    "Run focused automated tests with explicit overrides after confirming the database is alphaconnect_testing and blocking external RADIUS/router access.",
+    "Complete adversarial testing and an independent Reviewer loop, with no more than three repair loops.",
+    "Persist evidence, classify failures, and report unverified deployment/live work as blocked."
+  ],
+  "acceptanceCriteria": [
+    "Authorization uses current entitlement snapshots and accounting high-water marks without running the full reconciler or causing router/RADIUS side effects.",
+    "Every authorization failure or uncertainty rejects; inactive/expired/exhausted access and stale accounting fail closed.",
+    "At most one unconsumed per-access authorization reservation exists atomically; the configured TTL limits new-authorization eligibility but an ambiguous accept remains reserved until correlated release or an Accounting-Start carrying its matching RADIUS Class; stale Class values cannot consume a newer reservation.",
+    "Session-Timeout is bounded by remaining cumulative seconds and validity deadline; any byte allowance is remaining bytes, not original cap.",
+    "Tests cover allow/reject, failure/timeout, stale state, session timeout, remaining bytes, reservation/release, and concurrent requests.",
+    "Existing exact-session disconnect and retry behavior is reused, not replaced with stale disconnectUser() wording.",
+    "No parallel usage ledger is added; the cumulative sales flag remains false.",
+    "Focused tests use verified alphaconnect_testing with explicit environment overrides and external RADIUS/router connections mocked or blocked.",
+    "Adversarial testing and independent review are completed or explicitly BLOCKED with evidence.",
+    "No live customer, access, payment, accounting, or RADIUS data is mutated; no router, live RADIUS request, migration, or deployment is performed."
+  ],
+  "gitBaseline": "main at task start; pre-existing changes in roadmap_next_steps.md, HotspotCumulativeTimePackageTest.php, hotspot-cumulative-live-auth-and-enforcement-plan.md, and HotspotCustomerDataCapAndQuotaTest.php are user-owned and must remain untouched"
+}

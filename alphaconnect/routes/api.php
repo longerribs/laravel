@@ -135,3 +135,13 @@ Route::prefix('internal/routers')
         Route::get('/poll-targets', [\App\Modules\Network\Controllers\RouterProvisioningController::class, 'pollTargets'])
             ->name('api.internal.routers.poll-targets');
     });
+
+// Internal fail-closed authorization and correlated reservation release.
+Route::prefix('internal/radius')
+    ->middleware([\App\Http\Middleware\VerifyHotspotRadiusAuthorizationToken::class])
+    ->group(function () {
+        Route::post('/authorize', [\App\Http\Controllers\Internal\HotspotRadiusAuthorizationController::class, 'authorize'])
+            ->name('api.internal.radius.authorize');
+        Route::post('/reservations/release', [\App\Http\Controllers\Internal\HotspotRadiusAuthorizationController::class, 'release'])
+            ->name('api.internal.radius.reservations.release');
+    });

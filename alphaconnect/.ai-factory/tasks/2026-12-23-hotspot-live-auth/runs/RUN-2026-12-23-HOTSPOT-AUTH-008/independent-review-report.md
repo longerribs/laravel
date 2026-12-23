@@ -1,0 +1,9 @@
+# Independent review — RUN-2026-12-23-HOTSPOT-AUTH-008
+
+The read-only Reviewer returned **Implement** with three findings. The review did not run tests or contact live systems.
+
+1. **REVIEW-001 — Foreign-tenant router could be used by disconnect paths (Medium): fixed.** Both cumulative exhaustion and expiry retry now require the resolved router tenant to match the access and site tenants. Focused tests verify that neither path makes a RouterOS call and that disconnect work remains pending.
+2. **REVIEW-002 — RouterOS session-ID check/remove has a time-of-check/time-of-use window (Medium): deployment blocker.** The application re-reads and checks the expected username before removing by session ID, but the repository does not establish that RouterOS can atomically constrain removal by both ID and username. Do not claim exact-session protection until supported RouterOS semantics are verified in a controlled environment.
+3. **REVIEW-003 — RADIUS timestamp precision could strand a reservation (Medium): repository-side fix applied after the review.** Authorization now returns the reservation UUID as `radius_class`; accounting consumes a reservation only when the accounting `Class` exactly matches that UUID and the NAS identity matches. A stale Class cannot clear a newer reservation. `ReconcileCumulativeAccounting` reads `radacct.class` when that column exists; without it, reservation consumption remains fail-closed. Tests cover matching and stale Class values.
+
+The Reviewer evaluated the earlier timestamp-based implementation, not the later Class-correlation change; no second review was run. FreeRADIUS must map the response Class into Accounting-Start and persist it in `radacct.class`. That deployment behavior, the RADIUS schema, RouterOS atomic removal semantics, and live overshoot/disconnect behavior remain unverified and block sales enablement.

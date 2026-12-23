@@ -1,0 +1,12 @@
+{
+  "criteria": [
+    {"id": "AC-01", "description": "Internal authorization fails closed and reads only current access/accounting snapshots; it does not call the full reconciler or external side-effecting services.", "status": "PASS"},
+    {"id": "AC-02", "description": "An atomic per-access reservation prevents concurrent authorizations; expired ambiguous reservations remain fail-closed until correlated release or Accounting-Start carrying the matching RADIUS Class; stale Class values cannot consume newer reservations.", "status": "PASS_APPLICATION_BLOCKED_DEPLOYMENT"},
+    {"id": "AC-03", "description": "Session-Timeout is bounded by remaining quota and validity; byte allowance is remaining bytes only.", "status": "PASS"},
+    {"id": "AC-04", "description": "Focused tests cover authorization, failure/timeout, stale state, reservation lifecycle, and concurrent requests.", "status": "PASS"},
+    {"id": "AC-05", "description": "Existing exact-session disconnect/retry is reused and necessary gaps are tested without stale disconnectUser() assumptions.", "status": "BLOCKED_ROUTEROS_SEMANTICS"},
+    {"id": "AC-06", "description": "Cumulative sales gate remains false and no parallel usage ledger or deployment configuration is added.", "status": "PASS"},
+    {"id": "AC-07", "description": "Testing targets verified alphaconnect_testing; live identity/data and external RADIUS/router are not mutated or contacted.", "status": "PASS"},
+    {"id": "AC-08", "description": "Adversarial and independent review outcomes, or precise blockers, are persisted.", "status": "PASS_WITH_BLOCKERS"}
+  ]
+}

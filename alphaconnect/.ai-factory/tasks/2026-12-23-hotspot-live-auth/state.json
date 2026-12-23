@@ -1,0 +1,14 @@
+{
+  "taskId": "TASK-2026-12-23-HOTSPOT-LIVE-AUTH",
+  "state": "COMPLETED",
+  "updatedAt": "2026-12-23T20:56:56+03:00",
+  "reason": "Application-side authorization and focused test work completed. Production enablement remains blocked by unverified FreeRADIUS Class/accounting integration and RouterOS atomic session-removal semantics.",
+  "latestRunId": "RUN-2026-12-23-HOTSPOT-AUTH-008",
+  "verificationLoops": 2,
+  "repairIterations": 2,
+  "blockedWork": [
+    "FreeRADIUS must map the returned radius_class into Accounting-Start and persist it as radacct.class; until verified, matching reservations cannot be safely consumed and access may remain fail-closed.",
+    "RouterOS atomic removal constrained by both session ID and expected username is unverified; the current read-back then remove-by-ID flow retains a time-of-check/time-of-use window.",
+    "Live NAS attribute semantics, accounting cadence/overshoot, and router disconnect/retry behavior remain unverified; keep cumulative sales disabled."
+  ]
+}

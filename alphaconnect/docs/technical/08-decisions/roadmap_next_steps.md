@@ -1223,3 +1223,18 @@ conditional candidates:
 2. **`ProfileTest` (Breeze Default):** Fails with `403` because `User::factory()->create()` has no active tenant/license for `license.active` middleware, and `/profile` now redirects to `/settings?tab=account`.
 3. **Phase 4 Optional Enhancements:** Active-session management and MFA controls are not yet implemented.
 4. **Phase 7 Optional Enhancements:** Unsaved-change warnings, per-section save state indicators, and a settings change-history/audit-log viewer UI remain deferred.
+
+---
+
+## Hotspot Cumulative Time Packages — Deployment & Verification Gaps (2026-12-23)
+
+### Verified Application Behavior
+- **Database & Models:** Additive migrations (`2026_12_22_000001_add_cumulative_time_package_support`, `2026_12_22_000002_add_validity_seconds_to_hotspot_accesses`) ran on both `alphaconnect` and `alphaconnect_testing`.
+- **Isolated & Real-DB Tests:** `HotspotCumulativeTimePackageTest` (12 passed, 87 assertions) and `HotspotCustomerDataCapAndQuotaTest` (1 passed, 12 assertions) plus real-DB verification on `alphaconnect` (`Customer id=7`, `test_cum_t1_1798040242`) confirmed idempotent connected-time delta accounting, 50 MB data-cap exhaustion (`data_cap_exhausted`), hard-validity expiry, and `radcheck`/`radreply` revocation.
+- **Release Gate:** `HOTSPOT_CUMULATIVE_PACKAGES_ENABLED` remains disabled until deployment checks pass.
+
+### Remaining Deployment & Integration Gaps
+1. **Live FreeRADIUS Per-Login `Session-Timeout`:** `HotspotRadiusSyncService::buildReplyAttributes()` intentionally omits static `Session-Timeout` for cumulative accesses (`if (! $access->isCumulative() && $access->expires_at)`). Deployed FreeRADIUS `authorize` must query live remaining balances and deny reconnects when exhausted.
+2. **Scheduled Reconciliation & Interim Accounting Delay:** `hotspot:reconcile` and `hotspot:reconcile-accounting` run every minute (`routes/console.php`), and RouterOS profiles use a 5-minute interim interval (`radius-interim-update=5m`). Live overshoot bounds for both time and data caps must be measured on a real NAS.
+3. **Active-Session Disconnect / CoA:** `CumulativeAccountingReconciler` triggers `HotspotSessionService::disconnectUser()` when a router is linked, but live RouterOS API/CoA disconnection on exhaustion is unverified without a real router.
+4. **Customer-Facing Portal Templates:** Verify `dynamic.blade.php` and `RealPaymentTest.vue` render `cumulative_quota_seconds` and `validity_seconds` distinctly from fixed `duration_hours` before enabling sales.

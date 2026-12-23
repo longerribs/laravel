@@ -38,7 +38,7 @@ class ReconcileCumulativeAccounting extends Command
 
         $requiredColumns = [
             'radacctid', 'acctuniqueid', 'nasipaddress', 'username', 'acctstarttime',
-            'acctsessiontime', 'acctinputoctets', 'acctoutputoctets', 'acctstoptime', 'acctupdatetime',
+            'acctsessiontime', 'acctinputoctets', 'acctoutputoctets', 'acctstoptime', 'acctupdatetime', 'class',
         ];
         $missingColumns = array_diff($requiredColumns, $columns);
         if ($missingColumns !== []) {
@@ -128,6 +128,7 @@ class ReconcileCumulativeAccounting extends Command
                                     'session_seconds' => (int) ($row->acctsessiontime ?? 0),
                                     'input_octets' => $inputOctets,
                                     'output_octets' => $outputOctets,
+                                    'authorization_class' => (string) ($row->class ?? ''),
                                     'is_stopped' => $row->acctstoptime !== null,
                                     'acct_at' => $row->acctstoptime ?? $row->acctupdatetime ?? now(),
                                 ]);
