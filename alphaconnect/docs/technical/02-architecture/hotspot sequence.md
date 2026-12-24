@@ -103,14 +103,13 @@ not carry the RADIUS password or M-Pesa PIN.
      |                             |             VoucherController@redeem              |
      |                             |             VoucherRedemptionService@redeem        |
      |                             |               1. lockForUpdate() on voucher row   |
-     |                             |               2. verify status = 'available'      |
-     |                             |               3. verify expiry date               |
-     |                             |               4. mark voucher = 'used'            |
-     |                             |               5. create HotspotAccess             |
-     |                             |               6. AccessActivationService          |
-     |                             |               7. HotspotRadiusSyncService         |
-     |                             |             8. stores access ID in session           |
-     |<-----------------------------------------------------------{ success }             |
+     |                             |               2. require status available/unused |
+     |                             |               3. mark voucher = 'used'            |
+     |                             |               4. create HotspotAccess             |
+     |                             |               5. AccessActivationService          |
+     |                             |               6. HotspotRadiusSyncService         |
+     |                             |               7. stores access ID in session       |
+     |<--------------------------------------{ success, access_id, username, expires_at }|
      |   (portal JS redirects to /hotspot/connect)             |                       |
      |--- GET /hotspot/connect -------------------------------------------->             |
      |   (same CHAP/PAP handoff as M-Pesa path above)                                  |
@@ -131,6 +130,7 @@ controller stores the access ID in the Laravel session for the connection handof
 | `alogin.html` | After successful authentication | Auto-redirect to `$(link-orig)` |
 | `logout.html` | After session ends | Logout confirmation |
 | `error.html` | Authentication or router error | Error message |
+| `radvert.html` | RouterOS HotSpot advertisement page | Generated as part of the site bundle |
 | `status.html` | Authenticated client requests `/status` | Uptime, bytes in/out, Logout button |
 | `md5.js` | Included in `login.html` for CHAP hashing | `hexMD5(chap-id + password + chap-challenge)` |
 

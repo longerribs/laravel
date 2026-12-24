@@ -1,10 +1,22 @@
 # Fast-Path (Sync Webhook) + Manual Connect Button + Cron Fallback Architecture
 
+> **Implementation status:** The current source implements inline activation, the
+> manual force-activation endpoint, and scheduled retries for accesses whose payment
+> transaction is already completed. The scheduled missed-callback STK Query path
+> described below is **not implemented**. This note is not a guarantee of zero dropped
+> payments or sub-second activation. Code samples in the blueprint below are historical
+> sketches, not verified copies of the current implementation; consult current source.
+
 ## Summary & Architectural Assessment
 
-This document defines the production design and implementation specifications for AlphaConnect's HotSpot payment activation pipeline. It adopts a **Fast-Path (Sync Webhook) + Manual Connect Button + TalkSasa SMS + Cron Fallback** approach.
+The current HotSpot payment path attempts **inline activation after payment commit**,
+with a manual force-activation endpoint and scheduled retry for failed RADIUS sync.
+Credential SMS is best-effort. The implementation does not currently reconcile
+payments whose Safaricom callback was missed entirely by querying STK status.
 
-This architecture eliminates the requirement for a 24/7 background queue worker (Supervisor/`queue:work`) for 99% of normal transactions while ensuring sub-second activation, immediate user self-service recovery, and guaranteed eventual consistency.
+No persistent queue worker is required for the normal HotSpot callback activation
+path. Activation latency depends on callback processing and RADIUS/database response
+time; the source does not establish a sub-second service guarantee.
 
 ---
 
@@ -13,10 +25,11 @@ This architecture eliminates the requirement for a 24/7 background queue worker 
 | Feature | Standard Queue Worker Strategy | Fast-Path + Cron Fallback Strategy |
 | :--- | :--- | :--- |
 | **Worker Process** | Requires Supervisor / persistent `php artisan queue:work` 24/7. | **None required**. Runs inline during webhook request. |
-| **User Wait Time** | 5s to 20s (M-Pesa + Worker poll + Frontend poll). | **Sub-second** after M-Pesa PIN entry (Instant RADIUS write). |
-| **VPS Resource Usage** | Constant memory footprint from background PHP workers. | **Zero idle memory footprint**. PHP executes only when triggered. |
-| **Failure Safety** | Retries via database `jobs` / `failed_jobs` table. | Retries via 1-minute Cron Scheduled Command + Manual UI Button. |
-| **Customer Fallback** | Wait for polling or call admin support. | Instant "Start Browsing" button + TalkSasa SMS credentials. |
+| **Activation path** | A worker would process a queued job. | The current callback invokes activation inline after committing payment. |
+| **Latency** | Depends on callback, queue, and RADIUS. | Depends on callback and RADIUS; no measured latency guarantee. |
+| **Failure recovery** | Job retries if dispatched and a worker is running. | The scheduler retries completed transactions with pending/provisioning access; the user can also request manual activation. |
+| **Missed callback** | Depends on an implemented reconciliation path. | STK Query reconciliation is not implemented in `hotspot:reconcile`; a missed callback may leave payment pending. |
+| **Customer fallback** | Wait for polling or contact support. | Manual activation UI is available for eligible completed payments; credential SMS is best-effort. |
 
 ---
 
@@ -52,16 +65,16 @@ All state logic strictly adheres to the MySQL schema defined in the project's mi
         │     ├── trans_actions_ke.status = 'completed'
         │     └── payments row inserted with status = 'completed'
         │
-        └── Fast-Path Execution (Outside DB Lock):
+        └── Inline Activation (After DB Commit):
               ├── AccessActivationService::activate($access) called
               │     └── hotspot_accesses.status = 'provisioning'
               │
               ├── FreeRADIUS SQL Write (radcheck, radreply, radusergroup)
               │     ├── SUCCESS: hotspot_accesses.status = 'active'
-              │     │          └── Send TalkSasa SMS with credentials
+              │     │          └── Attempt best-effort credential SMS
               │     └── FAILURE (Caught safely): hotspot_accesses.status remains 'provisioning'
               │
-              └── Return HTTP 200 OK to Safaricom
+              └── Return HTTP 200 OK after callback processing
 
 [3. User Connection Paths]
   │
@@ -74,13 +87,13 @@ All state logic strictly adheres to the MySQL schema defined in the project's mi
   │     ├── Runs AccessActivationService::activate($access) -> sets status 'active'
   │     └── Stores hotspot_access_id in session -> Redirects directly to /hotspot/connect
   │
-  ├── Path C: Browser Closed -> SMS Credentials
-  │     └── User opens browser, navigates to MikroTik portal, logs in using SMS credentials
+  ├── Path C: Browser Closed -> possible SMS fallback
+  │     └── Credentials are usable only if the best-effort SMS delivery succeeds
   │
   └── Path D: Background Recovery -> Cron Job (hotspot:reconcile every 1 minute)
         ├── Scans hotspot_accesses WHERE status IN ('pending', 'provisioning') AND completed transaction
         ├── Retries AccessActivationService::activate() -> sets status 'active'
-        └── Scans trans_actions_ke WHERE status = 'pending' (> 2 mins old) -> STK Query API
+        └── Does not currently query STK status for transactions with a missed callback
 ```
 
 ---
@@ -89,8 +102,8 @@ All state logic strictly adheres to the MySQL schema defined in the project's mi
 
 ### Layer 1: Fast-Path Inline Webhook Activation
 - **How it works**: When Safaricom calls `POST /payment/callback/mpesa`, `PaymentCallbackProcessor` commits the ledger payment record (`trans_actions_ke.status = 'completed'`), then immediately invokes `AccessActivationService::activate($access)` synchronously in the same HTTP lifecycle.
-- **Latency**: FreeRADIUS database queries (`radcheck`, `radreply`, `radusergroup`) take **10ms – 30ms**, well within Safaricom's 5-second webhook timeout.
-- **Outcome**: The customer's very next frontend poll (1–2 seconds later) detects `access_ready = true` and performs instant RouterOS handoff.
+- **Latency**: Depends on the RADIUS database/network and callback processing time; no fixed latency is guaranteed.
+- **Outcome**: The frontend reports `access_ready = true` only after the transaction is completed and access is active.
 
 ### Layer 2: Self-Service "Start Browsing" Button
 - **How it works**: If fast-path activation was deferred due to a transient database lock or slow query, the captive portal displays a **"Start Browsing Now"** button.
@@ -98,18 +111,22 @@ All state logic strictly adheres to the MySQL schema defined in the project's mi
 - **Outcome**: Clicking the button calls `POST /hotspot/payment/force-activate`, which executes `AccessActivationService::activate()` on demand and redirects directly to `/hotspot/connect` without further polling.
 
 ### Layer 3: TalkSasa SMS Backup Delivery
-- **How it works**: Upon successful payment confirmation and RADIUS credential generation, an automated SMS is dispatched via TalkSasa API to the customer's phone (`msisdn`).
+- **How it works**: The callback makes a best-effort TalkSasa SMS attempt after activation when the service is available; failures do not undo payment or access.
 - **Content**: Wi-Fi username, cleartext password/voucher code, and expiration timestamp.
-- **Outcome**: If the customer's phone locks, restarts, or the browser tab closes, the customer has their credentials in SMS to log into MikroTik manually.
+- **Outcome**: If TalkSasa accepts and delivers the SMS, the customer can use those credentials later. Do not treat SMS as guaranteed delivery or the only recovery mechanism.
 
 ### Layer 4: Cron Job Fallback (`hotspot:reconcile`)
 - **How it works**: A single Linux `crontab` entry runs `php artisan schedule:run` every minute, triggering the `hotspot:reconcile` artisan command.
 - **Scenario A (Deferred RADIUS Sync)**: Scans for `hotspot_accesses` where `status IN ('pending', 'provisioning')` with a `completed` transaction and retries activation.
-- **Scenario B (Missed Webhooks)**: Scans for `trans_actions_ke` where `status = 'pending'` older than 2 minutes and queries Safaricom's Daraja STK Query API (`MPESA_STK_QUERY_URL`). If paid (`ResultCode = 0`), it completes the transaction and activates access.
+- **Missed callbacks**: The command currently reports STK Query reconciliation as not implemented when its feature flag is enabled. It does not settle a pending transaction that has no stored callback payload.
 
 ---
 
-## 4. Implementation Blueprint
+## 4. Historical Implementation Blueprint (Examples Are Not Current Source)
+
+The code snippets in this section are retained as design history. They contain
+implementation details that have since changed; use the application code, not these
+examples, when implementing or operating the live flow.
 
 ### A. Fast-Path Activation & SMS Dispatch (`app/Services/Payments/PaymentCallbackProcessor.php`)
 

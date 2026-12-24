@@ -2,7 +2,7 @@
 
 ## Summary
 
-After a successful M-Pesa payment, AlphaConnect activates hotspot access asynchronously through the Laravel database queue. The activation job synchronizes the customer authorization into FreeRADIUS SQL tables. The EvilFreelancer RouterOS Native API is not used to log the customer in after payment. The browser is redirected to the MikroTik HotSpot login servlet, and MikroTik authenticates the generated credentials through RADIUS.
+After a successful M-Pesa payment, AlphaConnect commits the payment and then attempts hotspot activation synchronously in the callback request. The activation service synchronizes customer authorization into FreeRADIUS SQL tables. If this RADIUS sync fails, the access remains retryable; the scheduled `hotspot:reconcile` command and a session-authorized manual action are recovery paths. The EvilFreelancer RouterOS Native API is not used to log the customer in after payment. The browser is redirected to the MikroTik HotSpot login servlet, and MikroTik authenticates the generated credentials through RADIUS.
 
 The overall sequence is:
 
@@ -13,9 +13,8 @@ MikroTik redirect
   -> Daraja STK Push
   -> Safaricom callback
   -> PaymentCallbackProcessor
-  -> ActivateHotspotAccess queued
-  -> queue worker
-  -> AccessActivationService
+  -> commit payment
+  -> AccessActivationService (inline)
   -> HotspotRadiusSyncService
   -> hotspot access active
   -> frontend polling detects access_ready
@@ -37,15 +36,14 @@ flowchart TD
     C --> P[PaymentCallbackProcessor::process]
     P -->|Valid receipt + exact amount| T2[(trans_actions_ke: completed)]
     P -->|Creates one ledger row| PAY[(payments: completed)]
-    P -->|Dispatch after DB commit| J[(jobs: ActivateHotspotAccess)]
-    J -->|queue:work claims job| Q[ActivateHotspotAccess::handle]
-    Q -->|Calls activation service| H2[(hotspot_accesses: provisioning)]
+    P -->|After DB commit: activate inline| H2[(hotspot_accesses: provisioning)]
     H2 --> R[HotspotRadiusSyncService::sync]
     R --> RC[(radius.radcheck)]
     R --> RR[(radius.radreply)]
     R --> RG[(radius.radusergroup)]
     R -->|Success| H3[(hotspot_accesses: active)]
-    R -->|Exception / retry| H2
+    R -->|Exception| H4[(access remains provisioning)]
+    H4 -->|Scheduled reconciliation or manual retry| H2
     H3 -->|Polling returns access_ready| S[PaymentController::checkStatus]
     S --> K[ConnectController::connect]
     K -->|Browser POST /login| M[MikroTik HotSpot]
@@ -61,8 +59,8 @@ flowchart TD
 ### Diagram legend
 
 - **Solid arrows** are application triggers or HTTP requests.
-- **Database cylinders** are persisted state or queue records.
-- `jobs` is populated by the callback and consumed by a Laravel queue worker.
+- **Database cylinders** are persisted state.
+- The normal payment callback activates access inline after committing the payment; reconciliation is the retry path for RADIUS failures.
 - FreeRADIUS rows are written by `HotspotRadiusSyncService`, not by the RouterOS API client.
 - The final MikroTik login is a browser handoff to RouterOS, followed by RADIUS authentication.
 
@@ -78,10 +76,11 @@ The following links are the primary source files for the behavior described in t
 | STK initiation and pending rows | [PaymentController.php](../../../app/Http/Controllers/Hotspot/PaymentController.php) | `initiate()`; creates `trans_actions_ke` and `hotspot_accesses` pending records |
 | Status polling | [PaymentController.php](../../../app/Http/Controllers/Hotspot/PaymentController.php) | `checkStatus()`; session authorization and `access_ready` response |
 | Daraja client | [DarajaClient.php](../../../app/Services/Payments/DarajaClient.php) | OAuth, STK Push, production Buy Goods payload, and STK query |
-| Callback HTTP boundary | [CallbackController.php](../../../app/Http/Controllers/Payment/CallbackController.php) | `darajaCallback()`; structural validation and fast acknowledgment |
-| Callback settlement | [PaymentCallbackProcessor.php](../../../app/Services/Payments/PaymentCallbackProcessor.php) | receipt/amount validation, payment creation, idempotency, job dispatch |
-| Activation queue job | [ActivateHotspotAccess.php](../../../app/Jobs/ActivateHotspotAccess.php) | retry policy, terminal-state checks, activation invocation |
+| Callback HTTP boundary | [CallbackController.php](../../../app/Http/Controllers/Payment/CallbackController.php) | `darajaCallback()`; structural validation, processor invocation, then HTTP acknowledgment |
+| Callback settlement and activation | [PaymentCallbackProcessor.php](../../../app/Services/Payments/PaymentCallbackProcessor.php) | receipt/amount validation, payment creation, idempotency, inline activation after commit |
+| Activation queue job | [ActivateHotspotAccess.php](../../../app/Jobs/ActivateHotspotAccess.php) | queued retry job exists, but is not dispatched by the current M-Pesa callback path |
 | Activation state machine | [AccessActivationService.php](../../../app/Services/Hotspot/AccessActivationService.php) | `pending -> provisioning -> active`; retryable RADIUS failure behavior |
+| Deferred activation reconciliation | [ReconcileHotspotAccess.php](../../../app/Console/Commands/ReconcileHotspotAccess.php) | retries pending/provisioning access with a completed transaction |
 | FreeRADIUS synchronization | [HotspotRadiusSyncService.php](../../../app/Services/Radius/HotspotRadiusSyncService.php) | writes `radcheck`, `radreply`, and `radusergroup` |
 | RouterOS API factory | [RouterOsClientFactory.php](../../../app/Services/RouterOs/RouterOsClientFactory.php) | constructs EvilFreelancer `RouterOS\\Client` from the Router record |
 | RouterOS active sessions | [HotspotSessionService.php](../../../app/Services/RouterOs/HotspotSessionService.php) | `/ip/hotspot/active/print` and `/remove` |
@@ -89,7 +88,7 @@ The following links are the primary source files for the behavior described in t
 | Static RouterOS files | [HotspotBundleGenerator.php](../../../app/Services/RouterOs/HotspotBundleGenerator.php) | generates `public/hotspot/{site_code}` servlet bundle |
 | Customer connection handoff | [ConnectController.php](../../../app/Http/Controllers/Hotspot/ConnectController.php) | verifies active access and renders RouterOS login handoff |
 | RouterOS login form | [connect_handoff.blade.php](../../../resources/views/hotspot/portal/connect_handoff.blade.php) | auto-submits credentials and handles HTTP-CHAP |
-| Real customer frontend | [RealPaymentTest.vue](../../../resources/js/Pages/Hotspot/RealPaymentTest.vue) | live STK initiation, polling, queue/provisioning status, handoff |
+| Real customer frontend | [RealPaymentTest.vue](../../../resources/js/Pages/Hotspot/RealPaymentTest.vue) | live STK initiation, polling, provisioning status, handoff |
 | Mock customer frontend | [PaymentSimulation.vue](../../../resources/js/Pages/Hotspot/PaymentSimulation.vue) | side-effect-free lifecycle simulation |
 | Mock lifecycle backend | [PaymentSimulationService.php](../../../app/Services/Hotspot/PaymentSimulationService.php) | deterministic callback, queue, provisioning, and handoff states |
 
@@ -129,46 +128,17 @@ The callback controller acknowledges structurally valid callbacks. `PaymentCallb
 5. Marks the transaction `completed` only after the callback amount matches the plan price.
 6. Creates one completed `payments` row.
 7. Leaves `hotspot_accesses.status` as `pending`.
-8. Dispatches `ActivateHotspotAccess` after the database transaction commits.
+8. After the database transaction commits, calls `AccessActivationService::activate()` inline to provision RADIUS.
 
-Failed or cancelled provider results mark the transaction and access as failed/cancelled and do not create a payment row or activation job.
+If inline RADIUS provisioning fails, the payment remains completed and access remains retryable in `provisioning`. Failed or cancelled provider results do not create a completed payment row.
 
-## Queue Job and Cron Relationship
+## Inline Activation and Reconciliation
 
-The job is:
+The normal M-Pesa callback path does not dispatch the existing `ActivateHotspotAccess` job. It calls the activation service in the callback request after the payment transaction commits. A queue worker is therefore not required for this HotSpot activation path.
 
-- `app/Jobs/ActivateHotspotAccess.php`
+If RADIUS is unavailable or sync fails, the callback processor logs the deferred activation and leaves the access retryable. Laravel schedules `hotspot:reconcile` every minute; the scheduler must be running for this fallback. The command retries accesses in `pending` or `provisioning` when their transaction is completed. A session-authorized manual force-activation endpoint is also available.
 
-The application uses the database queue, configured by:
-
-```env
-QUEUE_CONNECTION=database
-```
-
-The callback dispatches the job. Dispatching only inserts a serialized job into the `jobs` table. A queue worker must then process it:
-
-```powershell
-php artisan queue:work --tries=3
-```
-
-For a one-time test or diagnostic run:
-
-```powershell
-php artisan queue:work --once --stop-when-empty
-```
-
-A cron task is not inherently required. Cron is only one possible way to invoke a worker periodically. On Windows, a persistent `queue:work` process, Supervisor-like process manager, scheduled task, or another worker strategy is required. If no worker is running, the customer can pay successfully while `hotspot_accesses` remains `pending` and the frontend continues to wait.
-
-### Job purpose
-
-`ActivateHotspotAccess`:
-
-1. Loads the `HotspotAccess` record with its plan/voucher.
-2. Skips records already `active`.
-3. Skips terminal states such as `failed` or `cancelled`.
-4. Calls `AccessActivationService::activate()`.
-5. Retries up to three times with backoff `[30, 60, 120]` when activation throws.
-6. Marks access `failed` after all attempts are exhausted.
+The `ActivateHotspotAccess` class still exists as a retryable queue job, with three tries and backoff `[30, 60, 120]`, but the M-Pesa callback processor does not dispatch it. Do not treat the database queue connection or a running `queue:work` process as prerequisites for normal HotSpot payment activation.
 
 ## Database State Transitions
 
@@ -210,23 +180,14 @@ Replay protection prevents a second payment row for the same completed transacti
 
 ```text
 pending
-  -> provisioning       queue job starts AccessActivationService
+  -> provisioning       callback invokes AccessActivationService after commit
   -> active             FreeRADIUS synchronization succeeds
-  -> failed             provider failure, validation failure, or exhausted activation retries
+  -> failed             provider failure or callback validation failure
 ```
 
-`provisioning` is deliberately retained when a RADIUS synchronization attempt throws so the queue job can retry.
+When RADIUS synchronization throws, `provisioning` is retained for scheduled or manual retry.
 
-### `jobs`
-
-```text
-callback accepted
-  -> one ActivateHotspotAccess row inserted
-  -> worker claims and removes/processes the row
-  -> zero pending jobs after success
-```
-
-Failed jobs are stored in `failed_jobs` after retry exhaustion.
+The `hotspot:reconcile` command also expires access and retries related revocation work; it runs every minute through Laravel's scheduler.
 
 ## AccessActivationService and FreeRADIUS
 
@@ -298,7 +259,7 @@ The current payment activation path does not call the RouterOS Native API to:
 - Mark payment access active.
 - Replace FreeRADIUS authentication.
 
-The activation job only calls `AccessActivationService`, which calls `HotspotRadiusSyncService`. RouterOS is expected to consult FreeRADIUS when the customer later submits the login form.
+The normal callback path calls `AccessActivationService`, which calls `HotspotRadiusSyncService`. RouterOS is expected to consult FreeRADIUS when the customer later submits the login form.
 
 ## Customer Connection and Redirect
 
@@ -347,7 +308,8 @@ This is the point where the customer connects. It is a browser-to-MikroTik hando
 | Component | Responsibility |
 |---|---|
 | Laravel payment flow | Validate package, create ledger rows, call Daraja, process callback |
-| Laravel queue worker | Run `ActivateHotspotAccess` asynchronously |
+| PaymentCallbackProcessor | Settle payment, then invoke activation inline after commit |
+| Laravel scheduler | Retry deferred activations through `hotspot:reconcile` every minute |
 | AccessActivationService | Calculate access dates and coordinate activation |
 | HotspotRadiusSyncService | Write customer authorization into FreeRADIUS SQL |
 | FreeRADIUS | Validate the MikroTik login and return authorization attributes |
@@ -361,12 +323,12 @@ For the flow to complete automatically:
 
 1. Daraja callback URL must be publicly reachable.
 2. The callback must match a pending transaction by `CheckoutRequestID`.
-3. The database queue worker must be running.
-4. The RADIUS database must contain `radcheck`, `radreply`, and `radusergroup`.
-5. FreeRADIUS must be configured to read those SQL tables.
-6. The customer must still have a valid captive-portal session while polling.
-7. The site must provide a trusted MikroTik login URL or RouterOS context.
-8. RouterOS must be configured to use the relevant FreeRADIUS server and HotSpot profile.
+3. The RADIUS database must contain `radcheck`, `radreply`, and `radusergroup`.
+4. FreeRADIUS must be configured to read those SQL tables.
+5. The customer must still have a valid captive-portal session while polling.
+6. The site must provide an allowed MikroTik login URL or RouterOS context.
+7. RouterOS must be configured to use the relevant FreeRADIUS server and HotSpot profile.
+8. Laravel's scheduler should be running so `hotspot:reconcile` can retry deferred activations and handle expiry/revocation. It is a recovery path, not the normal activation mechanism.
 9. Native API credentials are only required for features that actively inspect or configure the router; they are not required for the payment ledger or RADIUS authorization step.
 
 ## Current Test Surface
@@ -377,14 +339,3 @@ For the flow to complete automatically:
 - Real status endpoint: `GET /hotspot/payment/status`
 - Callback endpoint: `POST /payment/callback/mpesa`
 - Connection handoff: `/hotspot/connect`
-- Queue worker:
-
-```powershell
-php artisan queue:work --tries=3
-```
-
-For a one-shot local diagnostic:
-
-```powershell
-php artisan queue:work --once --stop-when-empty
-```

@@ -1,5 +1,14 @@
 # AlphaConnect — Post-Callback Connection Logic & Lifecycle Architecture
 
+> **Historical reference — do not use as the current implementation contract.** This
+> document contains stale route names, callback/queue descriptions, and code excerpts
+> that no longer match the source. The current M-Pesa activation path settles payment
+> and attempts RADIUS provisioning inline after commit; scheduled
+> `hotspot:reconcile` is the deferred retry path. For current behavior, see
+> [Payment Activation and RouterOS Connection Architecture](./Payment%20Activation%20and%20RouterOS%20Connection%20Architecture.md),
+> [hotspot sequence](./hotspot%20sequence.md), and
+> [What is passed in session and pay](./What%20is%20passed%20in%20session%20and%20pay.md).
+
 After a successful payment callback, a tightly coordinated sequence spans **Business Logic**, **Database Logic**, and the **MikroTik RouterOS Network Gatekeeper**.
 
 Below is the complete walkthrough with **exact code snippets, file paths, and architectural mapping**, followed by a web-informed analysis of how and why the client transitions to having active internet access.

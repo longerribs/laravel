@@ -6,17 +6,19 @@ In AlphaConnect, the MikroTik router serves minimal static HTML servlet pages fr
 
 ## 1. The Core Servlet Files Managed by AlphaConnect
 
-The `App\Services\RouterOs\HotspotBundleGenerator` generates these 7 static files for each site bundle (`public/hotspot/{site_code}/`):
+The `App\Services\RouterOs\HotspotBundleGenerator` defines these 9 files for each site bundle (`public/hotspot/{site_code}/`). It renders a file only when the corresponding Laravel view exists:
 
 | File | When MikroTik Serves It | Role in AlphaConnect Flow |
 |---|---|---|
 | **`rlogin.html`** | Unauthenticated user requests an **external/remote host** (primary trigger). | Standardizes router variables (`site`, `site_code`, `mac`, `ip`, `dst`, `link_login_only`, `chap_id`, `chap_challenge`) and JS-redirects to `/portal/login`. |
-| **`redirect.html`** | Fallback when `rlogin.html` is absent, or user requests the **router's root URL (`/`)**. | Same JS-redirect as `rlogin.html` to guarantee 100% portal capture across all user entry points. |
+| **`redirect.html`** | RouterOS fallback redirect page. | Uses the same JS redirect when RouterOS serves it; this does not guarantee every possible client entry point is captured. |
 | **`login.html`** | User explicitly navigates to `/login` on the router host. | Local fallback form posting to `$(link-login-only)`. |
+| **`error.html`** | RouterOS HotSpot auth error. | Displays the router error and a link back to the portal. |
 | **`md5.js`** | Included when `http-chap` is enabled on the HotSpot Server Profile. | Standalone MD5 helper for calculating `hexMD5(chap-id + password + chap-challenge)`. |
 | **`alogin.html`** | Displayed immediately after successful authentication. | Auto-redirects client to their original destination (`$(link-orig)`). |
 | **`status.html`** | Authenticated user visits status servlet (`/status`). | Displays live uptime, IP, MAC, bytes used, and a Logout button. |
 | **`logout.html`** | User logs out or session is terminated. | Confirms session termination and offers a link to log back in. |
+| **`radvert.html`** | RouterOS HotSpot advertisement page. | Generated as part of the static bundle. |
 
 ---
 
@@ -42,7 +44,8 @@ RouterOS replaces `$(...)` tokens at runtime before sending the HTML to the clie
 1. Router serves rlogin.html
          ↓
 2. JavaScript redirects to Laravel:
-   GET https://portal.alphaconnect.co.ke/portal/login?site=MOLO01&mac=...&dst=...
+   GET /portal/login?site=hotspot1&site_code=MOLO01&mac=...&ip=...&dst=...
+       &link_login_only=...&chap_id=...&chap_challenge=...
          ↓
 3. PortalController stores variables in session('hotspot_context')
          ↓
@@ -57,6 +60,10 @@ RouterOS replaces `$(...)` tokens at runtime before sending the HTML to the clie
          ↓
 8. Router serves alogin.html → User is connected to the Internet!
 ```
+
+`site_code` is a public site identifier, not an authorization secret. The redirect
+also places MAC/IP, destination, RouterOS login URL, and CHAP values in the URL; these
+values may appear in browser history or request logs.
 
 ---
 

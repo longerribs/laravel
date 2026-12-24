@@ -1,3 +1,11 @@
+> **Historical reference, not the current implementation.** This document contains
+> standalone PHP and SQL examples for a proposed portal. AlphaConnect's current flow
+> is implemented in Laravel; endpoints such as `/hotspot/login.php` and handlers such
+> as `redeem.php` and `pay.php` in this document are examples, not current app routes.
+> For the live flow, see [Payment Activation and RouterOS Connection Architecture](./Payment%20Activation%20and%20RouterOS%20Connection%20Architecture.md)
+> and [hotspot sequence](./hotspot%20sequence.md), and verify details against `routes/web.php`
+> and the corresponding controllers/services.
+
 Yes — the clean way to think about this is:
 
 **MikroTik handles the redirect, your PHP app handles the portal/theme, and FreeRADIUS handles authentication + accounting.** MikroTik HotSpot can serve different servlet pages per server profile using `html-directory` or `html-override-directory`, and its `login.html` can receive `username`, `password`, `dst`, `popup`, and RADIUS passthrough fields. FreeRADIUS’s SQL schema includes the core tables `radcheck`, `radreply`, `radgroupcheck`, `radgroupreply`, `radusergroup`, `radacct`, `radpostauth`, and `nas`. ([MikroTik][1])

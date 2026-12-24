@@ -25,7 +25,8 @@
      $(ip)              → Client DHCP IP address
          ↓
 5. JavaScript in rlogin.html redirects the browser to the Laravel portal:
-   GET /portal/login?site=MOLO01&mac=AA:BB:CC:DD:EE:FF&dst=...&link_login_only=...
+   GET /portal/login?site=hotspot1&site_code=MOLO01&mac=...&ip=...&dst=...
+      &link_login_only=...&chap_id=...&chap_challenge=...
          ↓
 6. PortalController@login resolves the site (by site_code, hotspot_server_name, or id)
    and stores the complete router context in session('hotspot_context'):
@@ -44,7 +45,7 @@
 ```text
 8. Customer selects a plan (e.g. "24HR Unlimited — KES 50") and enters 07XXXXXXXX.
          ↓
-9. Browser sends POST /hotspot/payment/initiate (plan_id + msisdn only).
+9. Browser sends POST /hotspot/payment/initiate (plan_id, msisdn, site_code).
    Server:
    - Fetches authoritative price from DB1 (never trusted from browser)
    - Creates TransActionKe (status = pending)
@@ -57,26 +58,30 @@
 11. Customer enters M-Pesa PIN on phone.
          ↓
 12. Safaricom sends callback to POST /payment/callback/mpesa.
-    CallbackController (fast HTTP 200 ACK immediately).
-    PaymentCallbackProcessor (transactional, in background):
+    CallbackController invokes PaymentCallbackProcessor before returning its HTTP 200.
+    PaymentCallbackProcessor:
     - Validates CheckoutRequestID, MpesaReceiptNumber (unique), Amount (authoritative)
     - Marks TransActionKe = completed
     - Creates Payment audit record
-    - Dispatches ActivateHotspotAccess queue job
+    - After the database commit, calls AccessActivationService inline
          ↓
-13. ActivateHotspotAccess job (retryable):
-    AccessActivationService:
-    - Generates random 16-char RADIUS password
-    - Stores encrypted in hotspot_accesses.encrypted_radius_password
-    - status: pending → provisioning
-    HotspotRadiusSyncService writes to radius_db:
+13. AccessActivationService sets status: pending → provisioning.
+    HotspotRadiusSyncService generates a random 16-character RADIUS password if needed,
+    encrypts it in hotspot_accesses.encrypted_radius_password, and writes to radius_db:
     - radcheck: username / Cleartext-Password / := / <password>
     - radreply: Session-Timeout, Mikrotik-Rate-Limit
     - radusergroup: username → plan_N
     - status: provisioning → active
          ↓
-14. Polling detects status = completed. Browser redirects to GET /hotspot/connect.
+14. Polling reports access_ready only when the transaction is completed AND access is active.
+    If RADIUS provisioning fails, access remains retryable; scheduled hotspot:reconcile
+    (every minute when Laravel's scheduler is running) or the session-guarded manual
+    force-activation endpoint can retry it.
+    Browser redirects to GET /hotspot/connect after access_ready.
 ```
+
+The callback's normal activation path does not dispatch the existing
+`ActivateHotspotAccess` queue job. A queue worker is not needed for this path.
 
 ---
 
@@ -88,14 +93,14 @@
 9. Browser sends POST /hotspot/voucher/redeem (voucher_code, phone, site_code).
    VoucherRedemptionService:
    - Locks voucher row (lockForUpdate)
-   - Verifies status = 'available'
-   - Verifies expiry not reached
+   - Requires status = 'available' or 'unused'
+   - Does not independently compare the voucher's `expires_at` in the redemption service
    - Marks voucher = 'used'
    - Creates HotspotAccess entitlement
    - Calls AccessActivationService (same RADIUS provisioning as Path A)
          ↓
-10. Browser receives { success: true, access_id: 42, username: "hs_1_42" }.
-    Redirects to GET /hotspot/connect?access_id=42.
+10. On successful activation, VoucherController stores the access ID in the session.
+    Browser receives success and redirects to GET /hotspot/connect.
 ```
 
 ---
@@ -106,15 +111,15 @@
 15. GET/POST /hotspot/connect
     ConnectController:
     - Validates HotspotAccess is active
-    - Verifies access belongs to session site/tenant
+    - If the session has a site ID, checks that the access belongs to that site
     - Crypt::decryptString(encrypted_radius_password) → raw password
     - Retrieves link_login_only and CHAP tokens from session context
          ↓
 16. Renders connect_handoff.blade.php:
     - If chap_id AND chap_challenge are present (http-chap profile):
         password = hexMD5(chap_id + raw_password + chap_challenge)
-    - If absent (http-pap or mac-cookie):
-        password = raw_password (cleartext)
+    - If absent:
+        password = raw_password (PAP-style cleartext)
     - Auto-submits POST to $(link-login-only) (e.g. http://172.19.2.1/login)
          ↓
 17. MikroTik receives credentials → sends RADIUS Access-Request to FreeRADIUS.
@@ -129,8 +134,9 @@
 21. RouterOS sends Accounting-Start, interim Accounting-Update, and
     Accounting-Stop records to FreeRADIUS → written to radacct.
          ↓
-22. Session expires when Session-Timeout fires (hardware-enforced by router).
-    No application polling daemon needed — the router handles it.
+22. RouterOS enforces the live session's Session-Timeout.
+    Laravel's scheduled hotspot:reconcile separately expires application access and
+    retries RADIUS revocation work.
 ```
 
 ---

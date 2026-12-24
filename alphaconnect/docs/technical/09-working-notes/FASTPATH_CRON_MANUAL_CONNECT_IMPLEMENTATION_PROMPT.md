@@ -1,5 +1,12 @@
 # Implementation Specification: Fast-Path Webhook, Manual Connect Button & Cron Fallback Architecture
 
+> **Historical implementation prompt, not a current-state guide.** The current
+> callback activates inline and `hotspot:reconcile` retries accesses whose payment is
+> already completed. STK Query recovery for missed callbacks is not implemented. Treat
+> requirements and code sketches below as original design intent; verify current
+> behavior in `PaymentCallbackProcessor`, `PaymentController`, and
+> `ReconcileHotspotAccess` before using them.
+
 ## 1. Overview & Objectives
 
 This specification defines the production implementation plan for AlphaConnect's HotSpot payment activation pipeline. The goal is to eliminate worker dependency bottlenecks, ensure sub-second Wi-Fi activation for 99% of transactions, and guarantee zero dropped payments under network disruptions or database lockouts.
