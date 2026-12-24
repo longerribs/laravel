@@ -5,7 +5,7 @@
 
       <!-- Warning ribbon -->
       <div class="test-ribbon">
-        REAL PAYMENT TEST · production Daraja · <span>use with care</span>
+        REAL PAYMENT TEST · production Daraja · <span>Pay buttons send a live M-Pesa prompt</span>
       </div>
 
       <main class="portal-frame">

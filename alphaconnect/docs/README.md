@@ -17,7 +17,7 @@ For developers and system administrators. Covers application architecture, integ
 ### Key Technical Areas
 
 - **AI Agent System** — Autonomous agent loop with 40+ tools for ISP operations ([technical/08-decisions/elara-tool-calling-r1-r4-plan.md](technical/08-decisions/elara-tool-calling-r1-r4-plan.md))
-- **Architecture Decisions** — Elara chat cache privacy, SMS top-up security, roadmap next steps ([technical/08-decisions/](technical/08-decisions/))
+- **Architecture Decisions** — Elara chat cache privacy, SMS top-up security, roadmap next steps ([technical/08-decisions/README.md](technical/08-decisions/README.md))
 - **PPPoE & Hotspot Operations** — Provisioning, suspension, reactivation, deprovisioning jobs
 - **AI Services** — Gemini provider, metered billing, prompt building, chat service
 

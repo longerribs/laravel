@@ -119,7 +119,7 @@ It is not a hard blocker when the homelab server permits:
 - an environment file and restricted service account;
 - routing/firewall access to MikroTik.
 
-The repository's [alphaconnect-poller.service](../../../deploy/systemd/alphaconnect-poller.service)
+The repository's `deploy/systemd/alphaconnect-poller.service`
 is a systemd reference and must be adjusted to the actual binary, environment
 file and service-user paths.
 

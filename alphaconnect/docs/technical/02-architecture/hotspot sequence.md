@@ -36,14 +36,13 @@ Client device                MikroTik Router           AlphaConnect Laravel     
      |                             |                           |                         |
      |   (user pays on phone)                    Safaricom callback                      |
      |                             |             POST /payment/callback/mpesa            |
-     |                             |             CallbackController (fast ACK: 200)      |
+     |                             |             CallbackController (HTTP 200 after processing)|
      |                             |             PaymentCallbackProcessor                |
      |                             |               - validates receipt & amount          |
      |                             |               - marks TransActionKe = completed     |
      |                             |               - creates Payment audit record        |
-     |                             |               - dispatches ActivateHotspotAccess   |
+     |                             |               - after DB commit, activates inline  |
      |                             |                           |                         |
-     |                             |             ActivateHotspotAccess queue job         |
      |                             |               AccessActivationService               |
      |                             |                 status: pending → provisioning      |
      |                             |                 HotspotRadiusSyncService            |
@@ -54,12 +53,14 @@ Client device                MikroTik Router           AlphaConnect Laravel     
      |                             |                     Mikrotik-Rate-Limit) ------------->|
      |                             |                   writes radusergroup (plan group)--->|
      |                             |                 status: provisioning → active        |
+     |                             |        (if sync fails: remains provisioning; retry   |
+     |                             |         via manual action or scheduled reconciliation)|
      |                             |                           |                         |
      |--- GET /hotspot/payment/status -------------------------------- access_ready:true -|
      |<-----------------------------------------------------------{ status: completed }  |
      |   (portal JS redirects to /hotspot/connect)             |                         |
      |                             |                           |                         |
-     |--- GET /hotspot/connect?access_id=42&username=hs_1_42 ------------>ConnectController|
+     |--- GET /hotspot/connect (access ID is in the Laravel session) --->ConnectController|
      |                             |                           |  verify active access   |
      |                             |                           |  verify site ownership  |
      |                             |                           |  Crypt::decryptString() |
@@ -80,6 +81,19 @@ Client device                MikroTik Router           AlphaConnect Laravel     
      |                             |--- Accounting-Stop  ----->|   (session complete)    |
 ```
 
+For the normal M-Pesa path, RADIUS provisioning runs synchronously after the payment
+database transaction commits; it is not dispatched to `ActivateHotspotAccess`. If
+provisioning fails, `hotspot:reconcile` retries pending/provisioning accesses associated
+with completed transactions. It is scheduled every minute, so the Laravel scheduler
+must be running for this fallback. The session-guarded manual force-activation endpoint
+is another retry path.
+
+The standard portal redirect includes `site_code`, MAC/IP, original destination,
+RouterOS login URL, and CHAP values in the `/portal/login` query string. `site_code`
+is a public site identifier, not a credential. The other values can reveal device or
+network context and may appear in browser history or request logs. The portal URL does
+not carry the RADIUS password or M-Pesa PIN.
+
 ---
 
 ## Voucher Redemption Path
@@ -95,11 +109,15 @@ Client device                MikroTik Router           AlphaConnect Laravel     
      |                             |               5. create HotspotAccess             |
      |                             |               6. AccessActivationService          |
      |                             |               7. HotspotRadiusSyncService         |
-     |<-----------------------------------------------------------{ success, access_id }|
+     |                             |             8. stores access ID in session           |
+     |<-----------------------------------------------------------{ success }             |
      |   (portal JS redirects to /hotspot/connect)             |                       |
-     |--- GET /hotspot/connect?access_id=42 --------------------------------->          |
+     |--- GET /hotspot/connect -------------------------------------------->             |
      |   (same CHAP/PAP handoff as M-Pesa path above)                                  |
 ```
+
+Voucher redemption calls `AccessActivationService` synchronously. On success, the
+controller stores the access ID in the Laravel session for the connection handoff.
 
 ---
 

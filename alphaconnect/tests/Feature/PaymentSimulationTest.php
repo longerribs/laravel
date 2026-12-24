@@ -136,6 +136,7 @@ class PaymentSimulationTest extends TestCase
             'speed_download_mbps' => 5,
             'speed_upload_mbps' => 5,
             'price' => 50,
+            'data_limit_mb' => 500,
             'billing_cycle' => 'custom',
             'time_policy' => 'cumulative',
             'duration_hours' => 1,
@@ -152,7 +153,9 @@ class PaymentSimulationTest extends TestCase
                 ->component('Hotspot/PaymentSimulation')
                 ->where('plans.0.time_policy', 'cumulative')
                 ->where('plans.0.cumulative_quota_seconds', 3600)
-                ->where('plans.0.validity_seconds', 86400));
+                ->where('plans.0.validity_seconds', 86400)
+                ->where('plans.0.data_limit_mb', 500)
+                ->where('plans.0.shared_users', 1));
 
         $start = $this->postJson(route('hotspot.payment.simulation.start'), [
             'site_code' => $site->site_code,
@@ -164,7 +167,9 @@ class PaymentSimulationTest extends TestCase
             ->assertJsonPath('plan.time_policy', 'cumulative')
             ->assertJsonPath('plan.cumulative_quota_seconds', 3600)
             ->assertJsonPath('plan.validity_seconds', 86400)
+            ->assertJsonPath('plan.data_limit_mb', 500)
             ->assertJsonPath('plan.shared_users', 1)
+            ->assertJsonPath('router.mode', 'mocked-no-router-connection')
             ->json();
 
         $this->assertStringContainsString('Connected quota: 60.0 minutes', $start['sms_credentials']['text']);
@@ -176,6 +181,8 @@ class PaymentSimulationTest extends TestCase
 
         $response->assertJsonPath('state', 'handoff_ready');
         $this->assertSame(0, DB::table('payments')->count());
+        $this->assertSame(0, DB::table('trans_actions_ke')->count());
         $this->assertSame(0, DB::table('hotspot_accesses')->count());
+        $this->assertSame(0, DB::table('jobs')->count());
     }
 }

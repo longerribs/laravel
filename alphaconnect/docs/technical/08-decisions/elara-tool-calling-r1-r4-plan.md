@@ -1,6 +1,6 @@
 # ELARA R1–R4 Write Tool Calling — Modular Implementation Plan
 
-**Prerequisite:** [ELARA R0 Tool Calling Plan](./elara-tool-calling-r0-plan.md) (15 read-only tools implemented and approved).
+**Prerequisite:** ELARA R0 Tool Calling Plan (15 read-only tools implemented and approved).
 
 ---
 

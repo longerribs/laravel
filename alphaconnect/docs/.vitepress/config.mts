@@ -53,7 +53,7 @@ export default withMermaid(defineConfig({
   description: 'Product guides and technical references for ALPHACONNECT.',
   cleanUrls: true,
   ignoreDeadLinks: [
-    (url) => /\/(?:app|routes|database|resources|tests|config|bootstrap|public|storage|scripts)\//.test(url),
+    (url) => /\/(?:app|routes|database|resources|tests|config|bootstrap|public|storage|scripts|services|deploy)\//.test(url),
   ],
   markdown: {
     lineNumbers: true,
