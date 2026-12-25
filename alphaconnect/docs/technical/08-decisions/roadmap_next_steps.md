@@ -865,6 +865,22 @@ Before deployment: verify deployment secrets and cached configuration do not ret
    - `POST /api/outreach/dlr` (TalkSasa DLR) and `POST /api/routers/provision/callback` + `POST /api/routers/heartbeat` ([routes/api.php](../../../routes/api.php#L105-L116)) still lack caller authentication.
    - `TenantApiKey` ([TenantApiKey.php](../../../app/Models/TenantApiKey.php)) still stores/compares `api_key` in plaintext.
 
+### HotSpot STK Settlement Recovery & Late Callbacks (2026-12-25)
+
+**Status:** Implementation outstanding. Current code verifies a received successful HotSpot callback with `queryStkPush()`, and portal polling can reprocess a callback payload already saved after an inconclusive query. It does not recover an STK attempt when the callback never arrives: the HotSpot branch in `hotspot:reconcile` is explicitly not implemented, and polling has no callback payload to replay. A locally failed or cancelled transaction is treated as finalized, so a later successful callback is ignored. The callback controller also acknowledges processing exceptions; if the payload was not persisted before the exception, provider redelivery is not a dependable recovery mechanism.
+
+**Required work:**
+
+1. **Make callback receipt durable before acknowledgment.** Store each inbound callback in an idempotent inbox keyed by provider checkout/request identity, then acknowledge only after the inbox write commits. Process inbox records with retryable, idempotent settlement; alert on records that remain unprocessed. Do not log raw callback payloads or personal data.
+2. **Implement scheduled reconciliation for pending/unknown HotSpot attempts.** Query stale attempts that have a CheckoutRequestID using bounded batches, a minimum age/grace period, overlap protection, and backoff/rate limits. Keep processing, timeout, transport-error, and inconclusive results in a recoverable state; mark failed only after an authoritative terminal failure.
+3. **Do not settle from insufficient STK Query data.** The current ledger validation requires the provider receipt and amount from callback metadata. Do not fabricate these fields or provision access based on a query result that cannot substantiate them. Use a provider transaction lookup that returns the required authoritative details, or create an operator reconciliation path for query-confirmed payments awaiting receipt/amount evidence.
+4. **Support verified late success.** Separate “customer stopped waiting/local timeout” from definitive provider failure. A late successful callback must be correlated to its exact attempt, validated, and settled once even if the local attempt timed out; apply an explicit policy for access provisioning versus refund/operator review when the customer has already made another purchase. Keep payment settlement distinct from retryable RADIUS activation.
+5. **Define stale-attempt operations.** Set an explicit pending-attempt retention/escalation policy, report attempts without a checkout ID or with unresolved provider outcomes, and verify the host scheduler is actually running in each deployment environment.
+
+**Acceptance tests:** cover no callback with STK Query success/inconclusive/terminal failure; late success after local timeout/cancellation; duplicate and concurrent callbacks/reconciliation; crash after callback inbox persistence; unavailable Daraja/database/RADIUS; duplicate receipt; and proof that no access is granted without authoritative payment evidence. Verify every settled transaction creates at most one payment ledger entry and one entitlement.
+
+**Code anchors:** [PaymentCallbackProcessor.php](../../../app/Services/Payments/PaymentCallbackProcessor.php), [CallbackController.php](../../../app/Http/Controllers/Payment/CallbackController.php), [PaymentController.php](../../../app/Http/Controllers/Hotspot/PaymentController.php), [ReconcileHotspotAccess.php](../../../app/Console/Commands/ReconcileHotspotAccess.php), [routes/console.php](../../../routes/console.php).
+
 The 2026-12-03 audit identified strong ELARA billing foundations plus the following profitability-critical gaps:
 
 ### P0 — Financial Correctness
@@ -872,7 +888,7 @@ The 2026-12-03 audit identified strong ELARA billing foundations plus the follow
 1. Platform invoices overload `base_amount_usd` with ELARA usage USD; license/base USD, AI USD, and KES totals must be modeled separately.
 2. Platform invoices/payments lack partial, overpayment, refund, reversal, credit-note, and AR-aging semantics.
 3. Invoice totals are not proven equal to authoritative item sums in a database/service invariant.
-4. M-Pesa callback amount reconciliation exists, but missed STK callbacks and operator settlement reconciliation remain incomplete.
+4. M-Pesa callback amount reconciliation exists, but missed STK callbacks and operator settlement reconciliation remain incomplete; see the HotSpot STK Settlement Recovery & Late Callbacks section above for the HotSpot implementation work.
 5. `ai_billing_setting_audits` exists, but tenant-setting mutations do not have a confirmed before/after/actor audit write path.
 6. AI allocations mix cumulative KES/request FX and rounding evidence without a complete request-level provider-cost ledger.
 7. No financial reconciliation report proves invoice, cash collection, refunds, provider cost, and outstanding receivable agree.
